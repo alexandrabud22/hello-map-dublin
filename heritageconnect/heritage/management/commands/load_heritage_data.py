@@ -115,9 +115,22 @@ ARTISANS = [
 class Command(BaseCommand):
     help = "Load HeritageConnect sample regions, routes and artisans."
 
+    def add_arguments(self, parser):
+        # Used on container start-up: only load when the database is new,
+        # so saved data is never replaced.
+        parser.add_argument(
+            "--if-empty",
+            action="store_true",
+            help="Only load the sample data if there are no regions yet.",
+        )
+
     # Roll back the load if any part fails.
     @transaction.atomic
     def handle(self, *args, **options):
+        if options["if_empty"] and CulturalRegion.objects.exists():
+            self.stdout.write("Sample data already loaded, skipping.")
+            return
+
         self.stdout.write("Loading HeritageConnect sample data...")
 
         sample_names = [artisan[0] for artisan in ARTISANS]

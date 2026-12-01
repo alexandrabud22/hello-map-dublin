@@ -10,6 +10,11 @@ python manage.py migrate --noinput
 echo "==> Collecting static files"
 python manage.py collectstatic --noinput --clear --verbosity 0
 
+# Load the sample map data on a new database, and make sure the demo user exists.
+echo "==> Loading sample data (only if the database is empty)"
+python manage.py load_heritage_data --if-empty
+python manage.py create_demo_user
+
 # Only reload changed code when debug mode is enabled.
 RELOAD_FLAG=""
 case "$(echo "${DEBUG:-False}" | tr '[:upper:]' '[:lower:]')" in

@@ -427,6 +427,18 @@ class PageTests(TestCase):
         self.assertContains(response, "leaflet")
         self.assertContains(response, 'id="map"')
 
+# Check the page_size option used by the map.
+class PaginationTests(HeritageTestData):
+
+    def test_page_size_can_be_raised_but_has_a_maximum(self):
+        response = self.client.get("/api/v1/artisans/?page_size=1")
+        self.assertEqual(len(response.data["results"]["features"]), 1)
+        self.assertIsNotNone(response.data["next"])
+
+        response = self.client.get("/api/v1/artisans/?page_size=100000")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["next"])
+
 # Check every kind of error comes back in the same shape.
 class ErrorFormatTests(HeritageTestData):
 

@@ -147,6 +147,17 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [
     BASE_DIR / "static",
 ]
+
+# collectstatic adds a fingerprint to each file name (heritage_map.3f9a1c.js),
+# so Nginx can let browsers cache static files for a long time.
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage",
+    },
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Use login sessions for the API, with filtering and paginated lists.
@@ -164,10 +175,8 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
 
-    "DEFAULT_PAGINATION_CLASS": (
-        "rest_framework.pagination.PageNumberPagination"
-    ),
-
+    # 20 per page by default; ?page_size= can ask for up to 500.
+    "DEFAULT_PAGINATION_CLASS": "heritage.pagination.HeritagePagination",
     "PAGE_SIZE": 20,
 
     "DEFAULT_FILTER_BACKENDS": [

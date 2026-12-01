@@ -640,7 +640,7 @@ async function loadArtisans() {
         );
 
         artisanData = await fetchAllFeatures(
-            "/api/v1/artisans/",
+            "/api/v1/artisans/?page_size=500",
             "Unable to load artisans."
         );
 
@@ -663,7 +663,7 @@ async function loadArtisans() {
 async function loadRegions() {
     try {
         const features = await fetchAllFeatures(
-            "/api/v1/regions/",
+            "/api/v1/regions/?page_size=500",
             "Unable to load regions."
         );
 
@@ -732,7 +732,7 @@ async function loadRegions() {
 async function loadRoutes() {
     try {
         const features = await fetchAllFeatures(
-            "/api/v1/routes/",
+            "/api/v1/routes/?page_size=500",
             "Unable to load routes."
         );
 
@@ -2679,10 +2679,14 @@ legendToggle?.addEventListener("click", () => {
 setLegendCollapsed(window.matchMedia("(max-width: 820px)").matches);
 
 // Load the regions and routes along with the workshop markers.
+// Load the three layers at the same time instead of one after another.
+// allSettled: if one layer fails, the others are still shown.
 async function initialiseMap() {
-    await loadArtisans();
-    await loadRegions();
-    await loadRoutes();
+    await Promise.allSettled([
+        loadArtisans(),
+        loadRegions(),
+        loadRoutes(),
+    ]);
 }
 
 // "Locate me" button under the zoom buttons (a custom Leaflet control).

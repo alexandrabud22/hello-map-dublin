@@ -71,17 +71,17 @@ docker compose ps
 The first build may take a few minutes. Wait until `web` and `db` show as healthy.
 Database migrations and static file collection run automatically during startup.
 
-### 3. Load the demonstration data
+### 3. Demonstration data
 
-On a fresh setup, run:
+The sample workshops, four cultural regions, three routes and the demo account are
+loaded **automatically** the first time the containers start (only when the database is
+empty, so saved data is never replaced). Open [HeritageConnect](http://localhost:8000/).
+
+To reset the sample data by hand:
 
 ```bash
 docker compose exec web python manage.py load_heritage_data
-docker compose exec web python manage.py create_demo_user
 ```
-
-This loads the sample workshops, four cultural regions and three routes, and creates
-the demo account. Open [HeritageConnect](http://localhost:8000/).
 
 **Demo login:** `demo` / `HeritageDemo2026!`, unless `DEMO_USER_PASSWORD` was changed
 in `.env`. This account owns Meath Street Basketry for testing edit and delete.
