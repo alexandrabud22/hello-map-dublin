@@ -180,6 +180,9 @@ REST_FRAMEWORK = {
         "drf_spectacular.openapi.AutoSchema"
     ),
 
+    # Send every API error through one function so they all have the same format.
+    "EXCEPTION_HANDLER": "heritage.exceptions.custom_exception_handler",
+
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",

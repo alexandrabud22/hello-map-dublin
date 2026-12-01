@@ -11,7 +11,8 @@ from django.shortcuts import redirect, render
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status, viewsets
+from rest_framework import viewsets
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
@@ -30,24 +31,22 @@ MAX_RADIUS_KM = 50
 DEFAULT_BUFFER_M = 200
 MAX_BUFFER_M = 2000
 
-class InvalidParameter(ValueError):
-    pass
-
+# Read a number from the URL and check it is in the allowed range.
 def get_float_param(params, name, minimum, maximum):
 
     raw_value = params.get(name)
 
     if raw_value in (None, ""):
-        raise InvalidParameter(f"'{name}' is required.")
+        raise ValidationError({name: f"'{name}' is required."})
 
     try:
         value = float(raw_value)
     except (TypeError, ValueError):
-        raise InvalidParameter(f"'{name}' must be a valid number.")
+        raise ValidationError({name: f"'{name}' must be a valid number."})
 
     if not minimum <= value <= maximum:
-        raise InvalidParameter(
-            f"'{name}' must be between {minimum} and {maximum}."
+        raise ValidationError(
+            {name: f"'{name}' must be between {minimum} and {maximum}."}
         )
 
     return value
@@ -87,9 +86,6 @@ FILTER_PARAMS = [
         description="Optional cultural region id",
     ),
 ]
-
-def bad_request(message):
-    return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
 
 def register_view(request):
     if request.user.is_authenticated:
@@ -145,13 +141,11 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
     # Use the index to narrow the search, then check the distance in kilometres.
     def within_radius(self, request):
 
-        try:
-            lat, lng, user_point = get_point_from_params(request.query_params)
-            radius = get_float_param(
-                request.query_params, "radius", 0.01, MAX_RADIUS_KM
-            )
-        except InvalidParameter as error:
-            return bad_request(str(error))
+        # Bad values raise an error that the exception handler turns into a 400.
+        lat, lng, user_point = get_point_from_params(request.query_params)
+        radius = get_float_param(
+            request.query_params, "radius", 0.01, MAX_RADIUS_KM
+        )
 
         artisans = (
             self.filter_queryset(self.get_queryset())
@@ -189,10 +183,7 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
     # Find nearby candidates with the index, then compare their distances.
     def nearest(self, request):
 
-        try:
-            lat, lng, user_point = get_point_from_params(request.query_params)
-        except InvalidParameter as error:
-            return bad_request(str(error))
+        lat, lng, user_point = get_point_from_params(request.query_params)
 
         # Keep the selected craft and text filters in the nearest search.
         filtered = self.filter_queryset(self.get_queryset())
@@ -209,10 +200,7 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         )
 
         if artisan is None:
-            return Response(
-                {"error": "No artisan locations found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            raise NotFound("No artisan locations found.")
 
         serializer = self.get_serializer(artisan)
 
@@ -295,15 +283,14 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
         region_id = request.query_params.get("region_id", "")
 
         if not region_id.isdigit():
-            return bad_request("'region_id' must be a positive whole number.")
+            raise ValidationError(
+                {"region_id": "'region_id' must be a positive whole number."}
+            )
 
         try:
             region = CulturalRegion.objects.get(id=int(region_id))
         except CulturalRegion.DoesNotExist:
-            return Response(
-                {"error": "Cultural region not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            raise NotFound("Cultural region not found.")
 
         routes = (
             HeritageRoute.objects
@@ -347,15 +334,13 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
 
         route = self.get_object()
 
-        try:
-            if request.query_params.get("distance") in (None, ""):
-                distance_m = DEFAULT_BUFFER_M
-            else:
-                distance_m = get_float_param(
-                    request.query_params, "distance", 10, MAX_BUFFER_M
-                )
-        except InvalidParameter as error:
-            return bad_request(str(error))
+        # Use the default buffer when no distance is given.
+        if request.query_params.get("distance") in (None, ""):
+            distance_m = DEFAULT_BUFFER_M
+        else:
+            distance_m = get_float_param(
+                request.query_params, "distance", 10, MAX_BUFFER_M
+            )
 
         artisan_table = ArtisanLocation._meta.db_table
         route_table = HeritageRoute._meta.db_table

@@ -176,19 +176,21 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
+// Turn an API error into readable text.
+// Errors look like: {"error": {"status", "message", "details"}}
 function formatApiErrors(data) {
     if (!data || typeof data !== "object") {
         return "";
     }
 
-    if (data.error) {
-        return data.error;
+    // Show the field errors if there are any, otherwise the main message.
+    if (data.error && typeof data.error === "object") {
+        const { message, details } = data.error;
+        const detailText = details ? formatApiErrors(details) : "";
+        return detailText || message || "";
     }
 
-    if (data.detail) {
-        return data.detail;
-    }
-
+    // Field errors, for example {"name": ["This field is required."]}
     const source = data.properties || data;
 
     return Object.entries(source)
@@ -820,7 +822,7 @@ async function filterByRegion() {
 
         if (!response.ok) {
             throw new Error(
-                data.error ||
+                formatApiErrors(data) ||
                 "Unable to load region artisans."
             );
         }
@@ -945,7 +947,7 @@ async function runNearbySearch(
 
         if (!response.ok) {
             throw new Error(
-                data.error ||
+                formatApiErrors(data) ||
                 "Radius search failed."
             );
         }
@@ -1072,7 +1074,7 @@ async function runNearestSearch(
 
         if (!response.ok) {
             throw new Error(
-                data.error ||
+                formatApiErrors(data) ||
                 "Nearest search failed."
             );
         }

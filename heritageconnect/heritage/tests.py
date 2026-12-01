@@ -1,4 +1,6 @@
 # Tests use a separate temporary database, not the saved workshop data.
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import LineString, Point, Polygon
 from django.test import TestCase
@@ -147,7 +149,9 @@ class ValidationTests(HeritageTestData):
     def assert_bad_request(self, url):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 400, url)
-        self.assertIn("error", response.data)
+        # Check the error uses the shared error shape.
+        self.assertEqual(response.data["error"]["status"], 400)
+        self.assertIsNotNone(response.data["error"]["details"])
 
     def test_radius_query_rejects_bad_parameters(self):
         base = "/api/heritage/artisans/within_radius/"
@@ -386,3 +390,40 @@ class PageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "leaflet")
         self.assertContains(response, 'id="map"')
+
+# Check every kind of error comes back in the same shape.
+class ErrorFormatTests(HeritageTestData):
+
+    def assert_error_shape(self, response, expected_status):
+        self.assertEqual(response.status_code, expected_status)
+        self.assertEqual(
+            set(response.data["error"]), {"status", "message", "details"}
+        )
+        self.assertEqual(response.data["error"]["status"], expected_status)
+
+    def test_bad_parameter_returns_400(self):
+        response = self.client.get(
+            "/api/heritage/artisans/within_radius/?lat=abc&lng=-6.26&radius=1"
+        )
+        self.assert_error_shape(response, 400)
+        self.assertIn("lat", response.data["error"]["details"])
+
+    def test_missing_region_returns_404(self):
+        response = self.client.get("/api/heritage/regions/999999/")
+        self.assert_error_shape(response, 404)
+
+    def test_logged_out_create_returns_403(self):
+        self.client.logout()
+        response = self.client.post("/api/heritage/artisans/", {}, format="json")
+        self.assert_error_shape(response, 403)
+
+    def test_unexpected_error_returns_safe_500(self):
+        # Pretend the database query crashes and check the real error is hidden.
+        with mock.patch(
+            "heritage.views.ArtisanLocationViewSet.get_queryset",
+            side_effect=RuntimeError("secret internal detail"),
+        ), self.assertLogs("heritage.exceptions", level="ERROR"):
+            response = self.client.get("/api/heritage/artisans/")
+
+        self.assert_error_shape(response, 500)
+        self.assertNotIn("secret internal detail", response.content.decode())
