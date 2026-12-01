@@ -1594,6 +1594,83 @@ textarea:focus-visible {
     transform: translateY(-7px) rotate(-45deg);
 }
 
+/* Craft markers: a coloured teardrop pin with the craft icon inside. */
+.craft-marker {
+    background: none;
+    border: none;
+}
+
+.craft-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 34px;
+    height: 34px;
+
+    border: 2px solid #fff;
+    border-radius: 50% 50% 50% 0;
+
+    background: var(--pin-color);
+
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+
+    /* Turn the square so the pointed corner faces down. */
+    transform: rotate(-45deg);
+}
+
+.craft-pin span {
+    font-size: 16px;
+    line-height: 1;
+
+    /* Turn the icon back upright. */
+    transform: rotate(45deg);
+}
+
+/* Colour key inside the "Map layers" box.
+   "div.craft-key" is needed to beat the ".map-legend > div" flex rule. */
+.map-legend > div.craft-key {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 10px;
+
+    margin: 2px 0 8px 20px;
+
+    font-size: 10px;
+    color: var(--muted);
+}
+
+.craft-key-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.craft-key-dot {
+    width: 9px;
+    height: 9px;
+
+    border-radius: 50%;
+}
+
+/* "Locate me" button, styled like the zoom buttons. */
+.locate-btn {
+    width: 34px;
+    height: 34px;
+
+    border: none;
+
+    background: #fff;
+
+    font-size: 16px;
+
+    cursor: pointer;
+}
+
+.locate-btn:hover {
+    background: #f4f4f4;
+}
+
 /* Phones and small tablets. Kept after the normal rules so it overrides them. */
 @media (max-width: 820px) {
 
@@ -1675,14 +1752,14 @@ textarea:focus-visible {
 
     .map-status {
         top: auto;
-        bottom: 28px;
+        bottom: 40px;
         left: 12px;
         right: auto;
         max-width: calc(100% - 140px);
     }
 
     .reset-map-btn {
-        bottom: 28px;
+        bottom: 40px;
         right: 12px;
     }
 

@@ -12,13 +12,102 @@ const OSM_TILE_URL =
 const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-L.tileLayer(
-    OSM_TILE_URL,
-    {
+// Base maps the user can switch between with the layers button.
+const baseMaps = {
+    Street: L.tileLayer(OSM_TILE_URL, {
         attribution: OSM_ATTRIBUTION,
-        maxZoom: 19
-    }
-).addTo(map);
+        maxZoom: 19,
+    }),
+    // Esri Light Gray: a calm background that does not need an API key.
+    // Tiles exist up to zoom 16; Leaflet enlarges them for closer zooms.
+    Light: L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        {
+            attribution: "Tiles &copy; Esri",
+            maxNativeZoom: 16,
+            maxZoom: 19,
+        }
+    ),
+    Satellite: L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+            attribution: "Tiles &copy; Esri",
+            maxZoom: 19,
+        }
+    ),
+    Terrain: L.tileLayer(
+        "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+        {
+            attribution:
+                OSM_ATTRIBUTION +
+                ', &copy; <a href="https://opentopomap.org">OpenTopoMap</a>',
+            maxZoom: 17,
+        }
+    ),
+};
+
+baseMaps.Street.addTo(map);
+L.control.layers(baseMaps, null, { position: "topleft" }).addTo(map);
+
+// Metric scale bar in the bottom-left corner.
+L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
+
+// One colour and icon per craft, used for the markers and the map key.
+const CRAFT_STYLES = {
+    POTTERY: { label: "Pottery", color: "#a2512e", icon: "🏺" },
+    WEAVING: { label: "Weaving", color: "#6b7f3a", icon: "🧶" },
+    WOODCARVING: { label: "Woodcarving", color: "#7a5230", icon: "🪵" },
+    TEXTILES: { label: "Textiles", color: "#8c3f6b", icon: "🧵" },
+    JEWELLERY: { label: "Jewellery", color: "#b08a1f", icon: "💍" },
+    LEATHER: { label: "Leatherwork", color: "#5a4a3f", icon: "👞" },
+    PAINTING: { label: "Painting", color: "#2f6f8f", icon: "🎨" },
+    OTHER: { label: "Other", color: "#6b6259", icon: "✦" },
+};
+
+// Build a coloured pin for a craft instead of the default blue marker.
+function craftIcon(craftType) {
+    const style = CRAFT_STYLES[craftType] || CRAFT_STYLES.OTHER;
+
+    return L.divIcon({
+        className: "craft-marker",
+        html:
+            `<span class="craft-pin" style="--pin-color: ${style.color}">` +
+            `<span>${style.icon}</span></span>`,
+        iconSize: [34, 34],
+        iconAnchor: [17, 40],
+        popupAnchor: [0, -36],
+    });
+}
+
+// Fill the colour key inside the "Map layers" box.
+const craftKey = document.getElementById("craftKey");
+
+if (craftKey) {
+    craftKey.innerHTML = Object.values(CRAFT_STYLES)
+        .map(
+            (style) =>
+                `<span class="craft-key-item">` +
+                `<span class="craft-key-dot" style="background: ${style.color}"></span>` +
+                `${style.label}</span>`
+        )
+        .join("");
+}
+
+// Region outline styles: normal and when the mouse is over it.
+const REGION_STYLE = {
+    color: "#70866c",
+    weight: 2,
+    opacity: 0.8,
+    fillColor: "#a8b7a3",
+    fillOpacity: 0.16,
+};
+
+const REGION_HOVER_STYLE = {
+    color: "#3f4a3d",
+    weight: 4,
+    opacity: 1,
+    fillOpacity: 0.3,
+};
 
 const heritageUserData =
     document.getElementById(
@@ -311,11 +400,15 @@ function displayArtisans(features) {
         const coordinates =
             feature.geometry.coordinates;
 
+        // Coloured pin for the craft; "title" shows the name on hover.
         const marker =
-            L.marker([
-                coordinates[1],
-                coordinates[0]
-            ]);
+            L.marker(
+                [coordinates[1], coordinates[0]],
+                {
+                    icon: craftIcon(feature.properties.craft_type),
+                    title: feature.properties.name,
+                }
+            );
 
         marker.bindPopup(
             createArtisanPopup(feature)
@@ -581,13 +674,7 @@ async function loadRegions() {
         L.geoJSON(
             features,
             {
-                style: {
-                    color: "#70866c",
-                    weight: 2,
-                    opacity: 0.8,
-                    fillColor: "#a8b7a3",
-                    fillOpacity: 0.16
-                },
+                style: REGION_STYLE,
 
                 onEachFeature:
                     function (
@@ -606,7 +693,22 @@ async function loadRegions() {
                             <p>
                                 ${escapeHtml(feature.properties.description)}
                             </p>
+
+                            <p>
+                                <strong>${feature.properties.artisan_count}</strong>
+                                artisan${feature.properties.artisan_count === 1 ? "" : "s"} in this area
+                            </p>
                         `);
+
+                        // Highlight the region while the mouse is over it.
+                        layer.on("mouseover", () => {
+                            layer.setStyle(REGION_HOVER_STYLE);
+                            layer.bringToFront();
+                        });
+
+                        layer.on("mouseout", () => {
+                            layer.setStyle(REGION_STYLE);
+                        });
 
                         layer.on(
                             "click",
@@ -1992,6 +2094,12 @@ async function deleteArtisan(
 function resetMap() {
     bufferLayer.clearLayers();
 
+    // Remove the "my location" accuracy circle too.
+    if (accuracyCircle) {
+        map.removeLayer(accuracyCircle);
+        accuracyCircle = null;
+    }
+
     if (resultsSubtitle) {
         resultsSubtitle.textContent = DEFAULT_RESULTS_SUBTITLE;
     }
@@ -2575,6 +2683,73 @@ async function initialiseMap() {
     await loadArtisans();
     await loadRegions();
     await loadRoutes();
+}
+
+// "Locate me" button under the zoom buttons (a custom Leaflet control).
+let accuracyCircle = null;
+
+const LocateControl = L.Control.extend({
+    options: { position: "topleft" },
+
+    onAdd() {
+        const button = L.DomUtil.create("button", "locate-btn leaflet-bar");
+        button.type = "button";
+        button.title = "Show my location";
+        button.setAttribute("aria-label", "Show my location");
+        button.textContent = "📍";
+
+        // Stop the click from also choosing a point on the map underneath.
+        L.DomEvent.disableClickPropagation(button);
+        L.DomEvent.on(button, "click", locateUser);
+
+        return button;
+    },
+});
+
+new LocateControl().addTo(map);
+
+// Use the browser's GPS/location to set the search point.
+function locateUser() {
+    if (!navigator.geolocation) {
+        setStatus("Your browser cannot share its location.");
+        return;
+    }
+
+    setStatus("Finding your location...");
+
+    navigator.geolocation.getCurrentPosition(
+        (position) => {
+            const { latitude, longitude, accuracy } = position.coords;
+
+            // Show how accurate the location is as a light circle.
+            if (accuracyCircle) {
+                map.removeLayer(accuracyCircle);
+            }
+            accuracyCircle = L.circle([latitude, longitude], {
+                radius: accuracy,
+                color: "#2f6f8f",
+                weight: 1,
+                fillOpacity: 0.1,
+                interactive: false,
+            }).addTo(map);
+
+            selectMapLocation(latitude, longitude);
+            map.setView([latitude, longitude], 15);
+
+            setStatus(
+                `Location found (about ${Math.round(accuracy)} m). ` +
+                "Use Search Nearby or Find Nearest."
+            );
+        },
+        (error) => {
+            setStatus(
+                error.code === error.PERMISSION_DENIED
+                    ? "Location permission was denied."
+                    : "Could not find your location."
+            );
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
 }
 
 initialiseMap();
