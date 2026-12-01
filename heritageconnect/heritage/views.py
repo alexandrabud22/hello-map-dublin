@@ -1,10 +1,16 @@
 import json
 import math
 
-from django.contrib.gis.db.models.functions import Distance, GeometryDistance
+from django.contrib.gis.db.models import GeometryField
+from django.contrib.gis.db.models.functions import (
+    Distance,
+    GeomOutputGeoFunc,
+    GeometryDistance,
+    Transform,
+)
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from django.db import connection
+from django.db.models.functions import Cast
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -14,13 +20,19 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
-from .models import ArtisanLocation, CulturalRegion, HeritageRoute
+from .models import IRISH_TM_SRID, ArtisanLocation, CulturalRegion, HeritageRoute
 from .permissions import IsOwnerOrReadOnly, IsStaffOrReadOnly
 from .serializers import (
     ArtisanLocationSerializer,
     CulturalRegionSerializer,
     HeritageRouteSerializer,
 )
+
+# Django has no built-in ST_Buffer function, so this small class adds it.
+# Buffer(geometry, distance) draws an area around a shape, in the shape's units.
+# GeomOutputGeoFunc tells Django the result is a geometry, not a number.
+class Buffer(GeomOutputGeoFunc):
+    function = "ST_Buffer"
 
 # Limit large searches to avoid requesting too much data.
 MAX_RADIUS_KM = 50
@@ -308,55 +320,42 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
                 request.query_params, "distance_m", 10, MAX_BUFFER_M
             )
 
-        artisan_table = ArtisanLocation._meta.db_table
-        route_table = HeritageRoute._meta.db_table
-
-        # Pass user values separately from SQL text.
-        with connection.cursor() as cursor:
-            cursor.execute(
-                f"""
-                SELECT ST_AsGeoJSON(
-                    ST_Buffer(r.path::geography, %s)::geometry, 6
+        # ST_Transform + ST_Buffer: make the corridor in metres using the
+        # Irish grid (SRID 2157), then turn it back into lat/lng for Leaflet.
+        search_area = (
+            HeritageRoute.objects
+            .filter(pk=route.pk)
+            .annotate(
+                area=Transform(
+                    Buffer(Transform("path", IRISH_TM_SRID), distance_m),
+                    4326,
                 )
-                FROM {route_table} AS r
-                WHERE r.id = %s
-                """,
-                [distance_m, route.id],
             )
-            buffer_geojson = json.loads(cursor.fetchone()[0])
+            .values_list("area", flat=True)
+            .get()
+        )
 
-            cursor.execute(
-                f"""
-                SELECT a.id,
-                       ST_Distance(a.location::geography,
-                                   r.path::geography) AS distance_m
-                FROM {artisan_table} AS a
-                JOIN {route_table} AS r ON r.id = %s
-                WHERE ST_DWithin(a.location::geography,
-                                 r.path::geography, %s)
-                ORDER BY distance_m
-                """,
-                [route.id, distance_m],
-            )
-            rows = cursor.fetchall()
-
-        distances = {artisan_id: dist for artisan_id, dist in rows}
-        artisans_by_id = (
+        # ST_DWithin + ST_Distance on geography: measure in real metres on
+        # the Earth's surface and sort the workshops closest first.
+        artisans = list(
             ArtisanLocation.objects
             .select_related("region", "owner")
-            .in_bulk(distances.keys())
+            .annotate(
+                geog=Cast("location", GeometryField(srid=4326, geography=True))
+            )
+            .filter(geog__dwithin=(route.path, D(m=distance_m)))
+            .annotate(distance_to_route=Distance("geog", route.path))
+            .order_by("distance_to_route")
         )
-        # Keep the workshops in the distance order returned by the query.
-        artisans = [artisans_by_id[artisan_id] for artisan_id, _ in rows]
 
-        serializer = ArtisanLocationSerializer(
+        features = ArtisanLocationSerializer(
             artisans, many=True, context={"request": request}
-        )
-        features = serializer.data["features"]
+        ).data["features"]
 
+        # Add how far each workshop is from the route.
         for feature, artisan in zip(features, artisans):
             feature["properties"]["distance_to_route_m"] = round(
-                distances[artisan.id]
+                artisan.distance_to_route.m
             )
 
         # "search_area" is the buffer polygon, so the map can draw it.
@@ -367,7 +366,7 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
                     "route_id": route.id,
                     "route_name": route.name,
                     "distance_m": distance_m,
-                    "search_area": buffer_geojson,
+                    "search_area": json.loads(search_area.geojson),
                 },
             )
         )
