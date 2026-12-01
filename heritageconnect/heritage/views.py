@@ -1,13 +1,10 @@
 import json
 import math
 
-from django.contrib.auth import login
-from django.contrib.auth.forms import UserCreationForm
 from django.contrib.gis.db.models.functions import Distance, GeometryDistance
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from django.db import connection
-from django.shortcuts import redirect, render
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -64,6 +61,16 @@ def degrees_covering_km(km, latitude):
     km_per_degree = 111.32 * max(math.cos(math.radians(latitude)), 0.01)
     return km / km_per_degree
 
+# Every spatial search returns a GeoJSON FeatureCollection in this shape.
+# "query" says what was searched for, so Leaflet can draw any result the same way.
+def feature_collection(features, query):
+    return {
+        "type": "FeatureCollection",
+        "query": query,
+        "count": len(features),
+        "features": features,
+    }
+
 LAT_PARAM = OpenApiParameter(
     "lat", OpenApiTypes.FLOAT, OpenApiParameter.QUERY, required=True,
     description="Latitude in WGS84 (-90 to 90), e.g. 53.3498",
@@ -86,22 +93,6 @@ FILTER_PARAMS = [
         description="Optional cultural region id",
     ),
 ]
-
-def register_view(request):
-    if request.user.is_authenticated:
-        return redirect("heritage-map")
-
-    if request.method == "POST":
-        form = UserCreationForm(request.POST)
-
-        if form.is_valid():
-            user = form.save()
-            login(request, user)
-            return redirect("heritage-map")
-    else:
-        form = UserCreationForm()
-
-    return render(request, "registration/register.html", {"form": form})
 
 # ModelViewSet provides the create, read, update and delete endpoints.
 class ArtisanLocationViewSet(viewsets.ModelViewSet):
@@ -129,7 +120,7 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
             LAT_PARAM,
             LNG_PARAM,
             OpenApiParameter(
-                "radius", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
+                "radius_km", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
                 required=True,
                 description=f"Search radius in km (0.01 to {MAX_RADIUS_KM})",
             ),
@@ -138,13 +129,14 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
     )
     @action(detail=False, methods=["get"])
+    # GET /api/v1/artisans/nearby/?lat=&lng=&radius_km=
     # Use the index to narrow the search, then check the distance in kilometres.
-    def within_radius(self, request):
+    def nearby(self, request):
 
         # Bad values raise an error that the exception handler turns into a 400.
         lat, lng, user_point = get_point_from_params(request.query_params)
         radius = get_float_param(
-            request.query_params, "radius", 0.01, MAX_RADIUS_KM
+            request.query_params, "radius_km", 0.01, MAX_RADIUS_KM
         )
 
         artisans = (
@@ -160,15 +152,17 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
             .order_by("distance")
         )
 
-        serializer = self.get_serializer(artisans, many=True)
+        artisans = list(artisans)
+        features = self.get_serializer(artisans, many=True).data["features"]
+
+        # Add the distance from the search point to each workshop.
+        for feature, artisan in zip(features, artisans):
+            feature["properties"]["distance_km"] = round(artisan.distance.km, 3)
 
         return Response(
-            {
-                "center": {"lat": lat, "lng": lng},
-                "radius_km": radius,
-                "count": len(serializer.data["features"]),
-                "results": serializer.data,
-            }
+            feature_collection(
+                features, {"lat": lat, "lng": lng, "radius_km": radius}
+            )
         )
 
     @extend_schema(
@@ -180,6 +174,7 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         },
     )
     @action(detail=False, methods=["get"])
+    # GET /api/v1/artisans/nearest/?lat=&lng=
     # Find nearby candidates with the index, then compare their distances.
     def nearest(self, request):
 
@@ -202,15 +197,11 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         if artisan is None:
             raise NotFound("No artisan locations found.")
 
-        serializer = self.get_serializer(artisan)
+        feature = self.get_serializer(artisan).data
+        feature["properties"]["distance_km"] = round(artisan.distance.km, 3)
 
-        return Response(
-            {
-                "center": {"lat": lat, "lng": lng},
-                "distance_km": round(artisan.distance.km, 3),
-                "artisan": serializer.data,
-            }
-        )
+        # Same shape as the other searches, with one feature.
+        return Response(feature_collection([feature], {"lat": lat, "lng": lng}))
 
 class CulturalRegionViewSet(viewsets.ModelViewSet):
 
@@ -225,6 +216,7 @@ class CulturalRegionViewSet(viewsets.ModelViewSet):
         responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT},
     )
     @action(detail=True, methods=["get"])
+    # GET /api/v1/regions/{id}/artisans/
     # Return workshop points inside this region polygon.
     def artisans(self, request, pk=None):
 
@@ -242,15 +234,38 @@ class CulturalRegionViewSet(viewsets.ModelViewSet):
         )
 
         return Response(
-            {
-                "region": {
-                    "id": region.id,
-                    "name": region.name,
-                    "region_type": region.region_type,
-                },
-                "count": len(serializer.data["features"]),
-                "artisans": serializer.data,
-            }
+            feature_collection(
+                serializer.data["features"],
+                {"region_id": region.id, "region_name": region.name},
+            )
+        )
+
+    @extend_schema(
+        parameters=[],
+        responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["get"])
+    # GET /api/v1/regions/{id}/routes/
+    # Find heritage routes that cross or touch this region.
+    def routes(self, request, pk=None):
+
+        region = self.get_object()
+
+        routes = (
+            HeritageRoute.objects
+            .filter(path__intersects=region.boundary)
+            .order_by("name")
+        )
+
+        serializer = HeritageRouteSerializer(
+            routes, many=True, context={"request": request}
+        )
+
+        return Response(
+            feature_collection(
+                serializer.data["features"],
+                {"region_id": region.id, "region_name": region.name},
+            )
         )
 
 class HeritageRouteViewSet(viewsets.ModelViewSet):
@@ -265,57 +280,7 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
     @extend_schema(
         parameters=[
             OpenApiParameter(
-                "region_id", OpenApiTypes.INT, OpenApiParameter.QUERY,
-                required=True,
-                description="Id of the cultural region to test against",
-            ),
-        ],
-        responses={
-            200: OpenApiTypes.OBJECT,
-            400: OpenApiTypes.OBJECT,
-            404: OpenApiTypes.OBJECT,
-        },
-    )
-    @action(detail=False, methods=["get"])
-    # Find routes that cross or touch the chosen region.
-    def intersecting_region(self, request):
-
-        region_id = request.query_params.get("region_id", "")
-
-        if not region_id.isdigit():
-            raise ValidationError(
-                {"region_id": "'region_id' must be a positive whole number."}
-            )
-
-        try:
-            region = CulturalRegion.objects.get(id=int(region_id))
-        except CulturalRegion.DoesNotExist:
-            raise NotFound("Cultural region not found.")
-
-        routes = (
-            HeritageRoute.objects
-            .filter(path__intersects=region.boundary)
-            .order_by("name")
-        )
-
-        serializer = self.get_serializer(routes, many=True)
-
-        return Response(
-            {
-                "region": {
-                    "id": region.id,
-                    "name": region.name,
-                    "region_type": region.region_type,
-                },
-                "count": len(serializer.data["features"]),
-                "routes": serializer.data,
-            }
-        )
-
-    @extend_schema(
-        parameters=[
-            OpenApiParameter(
-                "distance", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
+                "distance_m", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
                 description=(
                     f"Buffer distance in metres (10 to {MAX_BUFFER_M}, "
                     f"default {DEFAULT_BUFFER_M})"
@@ -328,18 +293,19 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
             404: OpenApiTypes.OBJECT,
         },
     )
-    @action(detail=True, methods=["get"])
+    @action(detail=True, methods=["get"], url_path="artisans-nearby")
+    # GET /api/v1/routes/{id}/artisans-nearby/?distance_m=
     # Use metres to find workshops near a route and draw its buffer.
     def artisans_nearby(self, request, pk=None):
 
         route = self.get_object()
 
         # Use the default buffer when no distance is given.
-        if request.query_params.get("distance") in (None, ""):
+        if request.query_params.get("distance_m") in (None, ""):
             distance_m = DEFAULT_BUFFER_M
         else:
             distance_m = get_float_param(
-                request.query_params, "distance", 10, MAX_BUFFER_M
+                request.query_params, "distance_m", 10, MAX_BUFFER_M
             )
 
         artisan_table = ArtisanLocation._meta.db_table
@@ -393,16 +359,15 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
                 distances[artisan.id]
             )
 
+        # "search_area" is the buffer polygon, so the map can draw it.
         return Response(
-            {
-                "route": {
-                    "id": route.id,
-                    "name": route.name,
-                    "distance_km": route.distance_km,
+            feature_collection(
+                features,
+                {
+                    "route_id": route.id,
+                    "route_name": route.name,
+                    "distance_m": distance_m,
+                    "search_area": buffer_geojson,
                 },
-                "buffer_m": distance_m,
-                "buffer": buffer_geojson,
-                "count": len(artisans),
-                "artisans": serializer.data,
-            }
+            )
         )

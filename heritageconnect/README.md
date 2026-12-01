@@ -129,7 +129,7 @@ also manage workshops, regions and routes through Django admin.
 ## API and tests
 
 The [Swagger page](http://localhost:8000/api/docs/) documents the CRUD and spatial endpoints
-under `/api/heritage/`. The main resources are `artisans/`, `regions/` and `routes/`.
+under `/api/v1/`. The main resources are `artisans/`, `regions/` and `routes/`.
 Spatial data is returned as GeoJSON, and lists have 20 records per page. Changes require
 login and a CSRF token; workshop edits and deletes are limited to the owner or staff.
 

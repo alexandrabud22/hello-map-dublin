@@ -5,7 +5,7 @@ from django.views.generic import RedirectView, TemplateView
 
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-from heritage.views import register_view
+from heritage.web_views import register_view
 
 # Send the home page to the map and keep API and account URLs here.
 urlpatterns = [
@@ -22,7 +22,7 @@ urlpatterns = [
         name="heritage-map",
     ),
 
-    path("api/heritage/", include("heritage.urls")),
+    path("api/v1/", include("heritage.urls")),
 
     # Swagger uses this schema to show the API documentation.
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

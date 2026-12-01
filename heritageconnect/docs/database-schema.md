@@ -112,11 +112,11 @@ docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 
 | # | Feature | PostGIS functions | Endpoint |
 |---|---|---|---|
-| 1 | Proximity – artisans within *r* km | `ST_DWithin` (GiST pre-filter) + `ST_DistanceSphere` | `GET /api/heritage/artisans/within_radius/` |
-| 2 | Nearest artisan | KNN `<->` (GiST-ordered) + `ST_DistanceSphere` | `GET /api/heritage/artisans/nearest/` |
-| 3 | Containment – artisans in a region | `ST_Within` | `GET /api/heritage/regions/{id}/artisans/` |
-| 4 | Intersection – routes crossing a region | `ST_Intersects` | `GET /api/heritage/routes/intersecting_region/` |
-| 5 | Buffer – artisans within *d* m of a route | `ST_Buffer`, `ST_DWithin`, `ST_Distance` (geography) | `GET /api/heritage/routes/{id}/artisans_nearby/` |
+| 1 | Proximity – artisans within *r* km | `ST_DWithin` (GiST pre-filter) + `ST_DistanceSphere` | `GET /api/v1/artisans/nearby/?lat=&lng=&radius_km=` |
+| 2 | Nearest artisan | KNN `<->` (GiST-ordered) + `ST_DistanceSphere` | `GET /api/v1/artisans/nearest/?lat=&lng=` |
+| 3 | Containment – artisans in a region | `ST_Within` | `GET /api/v1/regions/{id}/artisans/` |
+| 4 | Intersection – routes crossing a region | `ST_Intersects` | `GET /api/v1/regions/{id}/routes/` |
+| 5 | Buffer – artisans within *d* m of a route | `ST_Buffer`, `ST_DWithin`, `ST_Distance` (geography) | `GET /api/v1/routes/{id}/artisans-nearby/?distance_m=` |
 | – | Automatic region for a new artisan | `ST_Contains` | on save |
 
 ---

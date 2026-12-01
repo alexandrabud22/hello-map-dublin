@@ -90,13 +90,13 @@ class ModelTests(HeritageTestData):
 class PermissionTests(HeritageTestData):
 
     def test_anyone_can_read(self):
-        for url in ("/api/heritage/artisans/", "/api/heritage/regions/",
-                    "/api/heritage/routes/"):
+        for url in ("/api/v1/artisans/", "/api/v1/regions/",
+                    "/api/v1/routes/"):
             self.assertEqual(self.client.get(url).status_code, 200, url)
 
     def test_anonymous_cannot_create_artisan(self):
         response = self.client.post(
-            "/api/heritage/artisans/", artisan_feature(-6.26, 53.345),
+            "/api/v1/artisans/", artisan_feature(-6.26, 53.345),
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
@@ -104,7 +104,7 @@ class PermissionTests(HeritageTestData):
     def test_logged_in_user_creates_artisan_and_becomes_owner(self):
         self.client.force_authenticate(self.other)
         response = self.client.post(
-            "/api/heritage/artisans/",
+            "/api/v1/artisans/",
             artisan_feature(-6.262, 53.345, owner=self.staff.id),
             format="json",
         )
@@ -115,7 +115,7 @@ class PermissionTests(HeritageTestData):
         self.assertEqual(created.region, self.region_a)
 
     def test_only_owner_can_edit(self):
-        url = f"/api/heritage/artisans/{self.near.id}/"
+        url = f"/api/v1/artisans/{self.near.id}/"
         body = {"properties": {"name": "Changed"}}
 
         self.client.force_authenticate(self.other)
@@ -130,11 +130,11 @@ class PermissionTests(HeritageTestData):
 
     def test_staff_can_moderate_any_artisan(self):
         self.client.force_authenticate(self.staff)
-        response = self.client.delete(f"/api/heritage/artisans/{self.near.id}/")
+        response = self.client.delete(f"/api/v1/artisans/{self.near.id}/")
         self.assertEqual(response.status_code, 204)
 
     def test_only_staff_can_change_regions_and_routes(self):
-        url = f"/api/heritage/routes/{self.route.id}/"
+        url = f"/api/v1/routes/{self.route.id}/"
 
         self.assertEqual(self.client.delete(url).status_code, 403)
 
@@ -154,29 +154,28 @@ class ValidationTests(HeritageTestData):
         self.assertIsNotNone(response.data["error"]["details"])
 
     def test_radius_query_rejects_bad_parameters(self):
-        base = "/api/heritage/artisans/within_radius/"
+        base = "/api/v1/artisans/nearby/"
         self.assert_bad_request(base)
-        self.assert_bad_request(base + "?lat=abc&lng=-6.26&radius=1")
-        self.assert_bad_request(base + "?lat=999&lng=-6.26&radius=1")
-        self.assert_bad_request(base + "?lat=53.3&lng=-6.26&radius=0")
-        self.assert_bad_request(base + "?lat=53.3&lng=-6.26&radius=500")
+        self.assert_bad_request(base + "?lat=abc&lng=-6.26&radius_km=1")
+        self.assert_bad_request(base + "?lat=999&lng=-6.26&radius_km=1")
+        self.assert_bad_request(base + "?lat=53.3&lng=-6.26&radius_km=0")
+        self.assert_bad_request(base + "?lat=53.3&lng=-6.26&radius_km=500")
 
-    def test_intersection_rejects_bad_region_id(self):
-        base = "/api/heritage/routes/intersecting_region/"
-        self.assert_bad_request(base + "?region_id=abc")
-        self.assertEqual(
-            self.client.get(base + "?region_id=99999").status_code, 404
-        )
+    def test_region_routes_unknown_region_returns_404(self):
+        # The region id is part of the URL, so a bad id is a missing page.
+        for bad_id in ("abc", "99999"):
+            response = self.client.get(f"/api/v1/regions/{bad_id}/routes/")
+            self.assertEqual(response.status_code, 404, bad_id)
 
     def test_buffer_rejects_bad_distance(self):
-        url = f"/api/heritage/routes/{self.route.id}/artisans_nearby/"
-        self.assert_bad_request(url + "?distance=5")
-        self.assert_bad_request(url + "?distance=99999")
+        url = f"/api/v1/routes/{self.route.id}/artisans-nearby/"
+        self.assert_bad_request(url + "?distance_m=5")
+        self.assert_bad_request(url + "?distance_m=99999")
 
     def test_artisan_outside_ireland_is_rejected(self):
         self.client.force_authenticate(self.owner)
         response = self.client.post(
-            "/api/heritage/artisans/", artisan_feature(2.35, 48.85),
+            "/api/v1/artisans/", artisan_feature(2.35, 48.85),
             format="json",
         )
         self.assertEqual(response.status_code, 400)
@@ -185,7 +184,7 @@ class ValidationTests(HeritageTestData):
         self.client.force_authenticate(self.owner)
         for bad in ({"phone": "call me"}, {"name": "   "}):
             response = self.client.post(
-                "/api/heritage/artisans/",
+                "/api/v1/artisans/",
                 artisan_feature(-6.262, 53.345, **bad), format="json",
             )
             self.assertEqual(response.status_code, 400, bad)
@@ -193,7 +192,7 @@ class ValidationTests(HeritageTestData):
     def test_artisan_must_be_inside_chosen_region(self):
         self.client.force_authenticate(self.owner)
         response = self.client.post(
-            "/api/heritage/artisans/",
+            "/api/v1/artisans/",
             artisan_feature(-6.262, 53.345, region=self.region_b.id),
             format="json",
         )
@@ -204,7 +203,7 @@ class RobustnessTests(HeritageTestData):
 
     def post_artisan(self, body, **kwargs):
         self.client.force_authenticate(self.owner)
-        return self.client.post("/api/heritage/artisans/", body, **kwargs)
+        return self.client.post("/api/v1/artisans/", body, **kwargs)
 
     def test_wrong_geometry_type_is_rejected(self):
         body = artisan_feature(-6.26, 53.345)
@@ -254,7 +253,7 @@ class RobustnessTests(HeritageTestData):
             "properties": {"name": "Bow tie", "region_type": "Test"},
         }
         response = self.client.post(
-            "/api/heritage/regions/", bow_tie, format="json"
+            "/api/v1/regions/", bow_tie, format="json"
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("Invalid geometry", str(response.data))
@@ -267,7 +266,7 @@ class RobustnessTests(HeritageTestData):
             "properties": {"name": "Not a line", "route_type": "WALKING"},
         }
         response = self.client.post(
-            "/api/heritage/routes/", body, format="json"
+            "/api/v1/routes/", body, format="json"
         )
         self.assertEqual(response.status_code, 400)
 
@@ -282,7 +281,7 @@ class RobustnessTests(HeritageTestData):
             "properties": {"name": "New route", "route_type": "CRAFT"},
         }
         response = self.client.post(
-            "/api/heritage/routes/", body, format="json"
+            "/api/v1/routes/", body, format="json"
         )
         self.assertEqual(response.status_code, 201, response.data)
         self.assertAlmostEqual(
@@ -293,7 +292,7 @@ class RobustnessTests(HeritageTestData):
     def test_radius_query_with_no_results_returns_empty_list(self):
 
         response = self.client.get(
-            "/api/heritage/artisans/within_radius/?lat=50&lng=-20&radius=5"
+            "/api/v1/artisans/nearby/?lat=50&lng=-20&radius_km=5"
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 0)
@@ -301,7 +300,7 @@ class RobustnessTests(HeritageTestData):
     def test_nearest_with_no_artisans_returns_404(self):
         ArtisanLocation.objects.all().delete()
         response = self.client.get(
-            "/api/heritage/artisans/nearest/?lat=53.35&lng=-6.26"
+            "/api/v1/artisans/nearest/?lat=53.35&lng=-6.26"
         )
         self.assertEqual(response.status_code, 404)
 
@@ -314,69 +313,69 @@ class SpatialQueryTests(HeritageTestData):
 
     def test_1_within_radius(self):
         response = self.client.get(
-            "/api/heritage/artisans/within_radius/"
-            "?lat=53.3460&lng=-6.265&radius=2"
+            "/api/v1/artisans/nearby/"
+            "?lat=53.3460&lng=-6.265&radius_km=2"
         )
         self.assertEqual(response.status_code, 200)
-        names = self.names(response.data["results"]["features"])
+        names = self.names(response.data["features"])
         self.assertEqual(names, ["Near", "Liberties"])
         self.assertNotIn("Far", names)
 
     def test_1b_radius_combined_with_craft_filter(self):
         response = self.client.get(
-            "/api/heritage/artisans/within_radius/"
-            "?lat=53.3460&lng=-6.265&radius=2&craft_type=WEAVING"
+            "/api/v1/artisans/nearby/"
+            "?lat=53.3460&lng=-6.265&radius_km=2&craft_type=WEAVING"
         )
         self.assertEqual(
-            self.names(response.data["results"]["features"]), ["Liberties"]
+            self.names(response.data["features"]), ["Liberties"]
         )
 
     def test_2b_nearest_combined_with_craft_filter(self):
         response = self.client.get(
-            "/api/heritage/artisans/nearest/"
+            "/api/v1/artisans/nearest/"
             "?lat=53.3460&lng=-6.265&craft_type=WEAVING"
         )
         self.assertEqual(
-            response.data["artisan"]["properties"]["name"], "Liberties"
+            response.data["features"][0]["properties"]["name"], "Liberties"
         )
 
     def test_2_nearest(self):
         response = self.client.get(
-            "/api/heritage/artisans/nearest/?lat=53.387&lng=-6.07"
+            "/api/v1/artisans/nearest/?lat=53.387&lng=-6.07"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["artisan"]["properties"]["name"], "Far")
-        self.assertLess(response.data["distance_km"], 1)
+        nearest = response.data["features"][0]
+        self.assertEqual(nearest["properties"]["name"], "Far")
+        self.assertLess(nearest["properties"]["distance_km"], 1)
 
     def test_3_containment(self):
         response = self.client.get(
-            f"/api/heritage/regions/{self.region_b.id}/artisans/"
+            f"/api/v1/regions/{self.region_b.id}/artisans/"
         )
         self.assertEqual(
-            self.names(response.data["artisans"]["features"]), ["Liberties"]
+            self.names(response.data["features"]), ["Liberties"]
         )
 
     def test_4_intersection(self):
-        url = "/api/heritage/routes/intersecting_region/?region_id={}"
+        url = "/api/v1/regions/{}/routes/"
         self.assertEqual(self.client.get(url.format(self.region_a.id))
                          .data["count"], 1)
         self.assertEqual(self.client.get(url.format(self.region_b.id))
                          .data["count"], 0)
 
     def test_5_buffer_along_route(self):
-        url = f"/api/heritage/routes/{self.route.id}/artisans_nearby/"
+        url = f"/api/v1/routes/{self.route.id}/artisans-nearby/"
 
-        narrow = self.client.get(url + "?distance=200").data
-        self.assertEqual(self.names(narrow["artisans"]["features"]), ["Near"])
-        self.assertEqual(narrow["buffer"]["type"], "Polygon")
+        narrow = self.client.get(url + "?distance_m=200").data
+        self.assertEqual(self.names(narrow["features"]), ["Near"])
+        self.assertEqual(narrow["query"]["search_area"]["type"], "Polygon")
         self.assertLess(
-            narrow["artisans"]["features"][0]["properties"]
-            ["distance_to_route_m"], 200,
+            narrow["features"][0]["properties"]["distance_to_route_m"], 200,
         )
 
-        wide = self.client.get(url + "?distance=1000").data
+        wide = self.client.get(url + "?distance_m=1000").data
         self.assertEqual(
-            self.names(wide["artisans"]["features"]), ["Near", "Liberties"]
+            self.names(wide["features"]), ["Near", "Liberties"]
         )
 
 class PageTests(TestCase):
@@ -403,18 +402,18 @@ class ErrorFormatTests(HeritageTestData):
 
     def test_bad_parameter_returns_400(self):
         response = self.client.get(
-            "/api/heritage/artisans/within_radius/?lat=abc&lng=-6.26&radius=1"
+            "/api/v1/artisans/nearby/?lat=abc&lng=-6.26&radius_km=1"
         )
         self.assert_error_shape(response, 400)
         self.assertIn("lat", response.data["error"]["details"])
 
     def test_missing_region_returns_404(self):
-        response = self.client.get("/api/heritage/regions/999999/")
+        response = self.client.get("/api/v1/regions/999999/")
         self.assert_error_shape(response, 404)
 
     def test_logged_out_create_returns_403(self):
         self.client.logout()
-        response = self.client.post("/api/heritage/artisans/", {}, format="json")
+        response = self.client.post("/api/v1/artisans/", {}, format="json")
         self.assert_error_shape(response, 403)
 
     def test_unexpected_error_returns_safe_500(self):
@@ -423,7 +422,7 @@ class ErrorFormatTests(HeritageTestData):
             "heritage.views.ArtisanLocationViewSet.get_queryset",
             side_effect=RuntimeError("secret internal detail"),
         ), self.assertLogs("heritage.exceptions", level="ERROR"):
-            response = self.client.get("/api/heritage/artisans/")
+            response = self.client.get("/api/v1/artisans/")
 
         self.assert_error_shape(response, 500)
         self.assertNotIn("secret internal detail", response.content.decode())

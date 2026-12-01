@@ -547,7 +547,7 @@ async function loadArtisans() {
         );
 
         artisanData = await fetchAllFeatures(
-            "/api/heritage/artisans/",
+            "/api/v1/artisans/",
             "Unable to load artisans."
         );
 
@@ -570,7 +570,7 @@ async function loadArtisans() {
 async function loadRegions() {
     try {
         const features = await fetchAllFeatures(
-            "/api/heritage/regions/",
+            "/api/v1/regions/",
             "Unable to load regions."
         );
 
@@ -630,7 +630,7 @@ async function loadRegions() {
 async function loadRoutes() {
     try {
         const features = await fetchAllFeatures(
-            "/api/heritage/routes/",
+            "/api/v1/routes/",
             "Unable to load routes."
         );
 
@@ -814,7 +814,7 @@ async function filterByRegion() {
 
         const response =
             await fetch(
-                `/api/heritage/regions/${regionId}/artisans/`
+                `/api/v1/regions/${regionId}/artisans/`
             );
 
         const data =
@@ -828,7 +828,7 @@ async function filterByRegion() {
         }
 
         const features =
-            data.artisans?.features ||
+            data.features ||
             [];
 
         showResults(
@@ -851,7 +851,7 @@ async function filterByRegion() {
         }
 
         setStatus(
-            `${data.count} artisans in ${data.region.name}`
+            `${data.count} artisans in ${data.query.region_name}`
         );
     } catch (error) {
         console.error(error);
@@ -939,7 +939,7 @@ async function runNearbySearch(
 
         const response =
             await fetch(
-                `/api/heritage/artisans/within_radius/?lat=${lat}&lng=${lng}&radius=${radius}${filterQueryString()}`
+                `/api/v1/artisans/nearby/?lat=${lat}&lng=${lng}&radius_km=${radius}${filterQueryString()}`
             );
 
         const data =
@@ -953,7 +953,7 @@ async function runNearbySearch(
         }
 
         const features =
-            data.results?.features ||
+            data.features ||
             [];
 
         showResults(
@@ -1066,7 +1066,7 @@ async function runNearestSearch(
 
         const response =
             await fetch(
-                `/api/heritage/artisans/nearest/?lat=${lat}&lng=${lng}${filterQueryString()}`
+                `/api/v1/artisans/nearest/?lat=${lat}&lng=${lng}${filterQueryString()}`
             );
 
         const data =
@@ -1079,8 +1079,9 @@ async function runNearestSearch(
             );
         }
 
+        // The nearest search returns a collection with one workshop.
         const feature =
-            data.artisan;
+            data.features[0];
 
         showResults(
             [feature]
@@ -1118,7 +1119,7 @@ async function runNearestSearch(
         }
 
         setStatus(
-            `Nearest artisan: ${data.distance_km} km away`
+            `Nearest artisan: ${feature.properties.distance_km} km away`
         );
     } catch (error) {
         console.error(error);
@@ -1823,8 +1824,8 @@ async function saveArtisan(
 
     const requestUrl =
         isEditing
-            ? `/api/heritage/artisans/${editingArtisanId}/`
-            : "/api/heritage/artisans/";
+            ? `/api/v1/artisans/${editingArtisanId}/`
+            : "/api/v1/artisans/";
 
     const requestMethod =
         isEditing
@@ -1943,7 +1944,7 @@ async function deleteArtisan(
 
         const response =
             await fetch(
-                `/api/heritage/artisans/${feature.id}/`,
+                `/api/v1/artisans/${feature.id}/`,
                 {
                     method:
                         "DELETE",
@@ -2398,7 +2399,7 @@ async function showArtisansAlongRoute(routeId, distanceMetres) {
         setStatus("Finding artisans along the route...");
 
         const response = await fetch(
-            `/api/heritage/routes/${encodeURIComponent(routeId)}/artisans_nearby/?distance=${encodeURIComponent(distanceMetres)}`
+            `/api/v1/routes/${encodeURIComponent(routeId)}/artisans-nearby/?distance_m=${encodeURIComponent(distanceMetres)}`
         );
 
         const data = await response.json();
@@ -2411,7 +2412,8 @@ async function showArtisansAlongRoute(routeId, distanceMetres) {
 
         bufferLayer.clearLayers();
 
-        const corridor = L.geoJSON(data.buffer, {
+        // The buffer polygon comes back in "query.search_area".
+        const corridor = L.geoJSON(data.query.search_area, {
             style: {
                 color: "#a2512e",
                 weight: 1,
@@ -2422,7 +2424,7 @@ async function showArtisansAlongRoute(routeId, distanceMetres) {
             interactive: false,
         }).addTo(bufferLayer);
 
-        const features = data.artisans?.features || [];
+        const features = data.features || [];
 
         showResults(features);
 
@@ -2431,12 +2433,12 @@ async function showArtisansAlongRoute(routeId, distanceMetres) {
 
         if (resultsSubtitle) {
             resultsSubtitle.textContent =
-                `Within ${data.buffer_m} m of ${data.route.name}`;
+                `Within ${data.query.distance_m} m of ${data.query.route_name}`;
         }
 
         setStatus(
             `${data.count} artisan${data.count === 1 ? "" : "s"} within ` +
-            `${data.buffer_m} m of ${data.route.name}`
+            `${data.query.distance_m} m of ${data.query.route_name}`
         );
     } catch (error) {
         console.error(error);
