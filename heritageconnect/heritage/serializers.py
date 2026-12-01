@@ -1,5 +1,6 @@
 import re
 
+from django.contrib.gis.geos import MultiPolygon
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
@@ -59,14 +60,28 @@ class CulturalRegionSerializer(GeoFeatureModelSerializer):
         )
 
     def get_artisan_count(self, obj):
+        # Use the count from the list query when it is there.
+        if hasattr(obj, "num_artisans"):
+            return obj.num_artisans
         return obj.artisans.count()
 
     def validate_name(self, value):
         return validate_not_blank(value, "Region name")
 
     def validate_boundary(self, value):
-        validate_geometry_type(value, "Polygon")
-        return validate_geometry_is_valid(value)
+        # Regions can be sent as a Polygon or a MultiPolygon.
+        if value is None or value.geom_type not in ("Polygon", "MultiPolygon"):
+            raise serializers.ValidationError(
+                "Boundary must be a Polygon or MultiPolygon."
+            )
+        if value.srid not in (None, 4326):
+            value.transform(4326)
+        validate_geometry_is_valid(value)
+
+        # The database column is a MultiPolygon, so wrap a single Polygon.
+        if value.geom_type == "Polygon":
+            value = MultiPolygon(value, srid=4326)
+        return value
 
 # Return workshop data as GeoJSON so Leaflet can draw it.
 class ArtisanLocationSerializer(GeoFeatureModelSerializer):

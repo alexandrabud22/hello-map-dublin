@@ -2,7 +2,7 @@
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.contrib.gis.geos import LineString, Point, Polygon
+from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -46,11 +46,11 @@ class HeritageTestData(APITestCase):
 
         cls.region_a = CulturalRegion.objects.create(
             name="Region A", region_type="Test",
-            boundary=square(-6.272, 53.343, -6.258, 53.347),
+            boundary=MultiPolygon(square(-6.272, 53.343, -6.258, 53.347)),
         )
         cls.region_b = CulturalRegion.objects.create(
             name="Region B", region_type="Test",
-            boundary=square(-6.290, 53.337, -6.272, 53.343),
+            boundary=MultiPolygon(square(-6.290, 53.337, -6.272, 53.343)),
         )
 
         cls.route = HeritageRoute.objects.create(
@@ -80,6 +80,43 @@ class ModelTests(HeritageTestData):
         self.assertEqual(self.near.region, self.region_a)
         self.assertEqual(self.liberties.region, self.region_b)
         self.assertIsNone(self.far.region)
+
+    def test_polygon_sent_to_api_is_stored_as_multipolygon(self):
+        # Staff can send a simple Polygon; it is saved as a MultiPolygon.
+        self.client.force_login(self.staff)
+        body = {
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [-6.45, 53.40], [-6.44, 53.40], [-6.44, 53.41],
+                    [-6.45, 53.41], [-6.45, 53.40],
+                ]],
+            },
+            "properties": {"name": "API Region", "region_type": "Test"},
+        }
+        response = self.client.post("/api/v1/regions/", body, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+
+        region = CulturalRegion.objects.get(name="API Region")
+        self.assertEqual(region.boundary.geom_type, "MultiPolygon")
+
+    def test_multipolygon_region_with_two_parts(self):
+        # A region made of two separate squares: a workshop in the second
+        # square must still be detected as inside the region.
+        region = CulturalRegion.objects.create(
+            name="Two Parts", region_type="Test",
+            boundary=MultiPolygon(
+                square(-6.40, 53.30, -6.39, 53.31),
+                square(-6.38, 53.30, -6.37, 53.31),
+                srid=4326,
+            ),
+        )
+        artisan = ArtisanLocation.objects.create(
+            name="Second Part Studio", artisan_name="Test Maker",
+            address="Dublin", location=Point(-6.375, 53.305, srid=4326),
+        )
+        self.assertEqual(artisan.region, region)
 
     def test_route_length_is_calculated_in_km(self):
 

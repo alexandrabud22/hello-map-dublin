@@ -10,6 +10,7 @@ from django.contrib.gis.db.models.functions import (
 )
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
+from django.db.models import Count
 from django.db.models.functions import Cast
 
 from drf_spectacular.types import OpenApiTypes
@@ -217,7 +218,12 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
 
 class CulturalRegionViewSet(viewsets.ModelViewSet):
 
-    queryset = CulturalRegion.objects.all().order_by("name")
+    # Count the artisans in the same query instead of one query per region.
+    queryset = (
+        CulturalRegion.objects
+        .annotate(num_artisans=Count("artisans"))
+        .order_by("name")
+    )
     serializer_class = CulturalRegionSerializer
     permission_classes = [IsStaffOrReadOnly]
     search_fields = ["name", "region_type", "description"]

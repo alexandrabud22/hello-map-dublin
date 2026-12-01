@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from django.contrib.gis.geos import LineString, Point, Polygon
+from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -139,7 +139,8 @@ class Command(BaseCommand):
                 name=region["name"],
                 region_type=region["region_type"],
                 description=region["description"],
-                boundary=boundary,
+                # Regions are stored as MultiPolygons.
+                boundary=MultiPolygon(boundary, srid=4326),
             )
 
         for feature in load_route_features():

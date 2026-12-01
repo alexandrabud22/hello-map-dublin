@@ -9,8 +9,9 @@ class CulturalRegion(models.Model):
     region_type = models.CharField(max_length=100)
     description = models.TextField(blank=True)
 
-    # Store the area boundary in longitude and latitude.
-    boundary = models.PolygonField(srid=4326, spatial_index=True)
+    # A region can have several separate parts, so it is a MultiPolygon.
+    # spatial_index=True creates a GiST index for fast "inside/intersects" searches.
+    boundary = models.MultiPolygonField(srid=4326, spatial_index=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -68,6 +69,12 @@ class ArtisanLocation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        # Speeds up the craft filter on the map.
+        indexes = [
+            models.Index(fields=["craft_type"], name="artisan_craft_type_idx"),
+        ]
+
     def __str__(self):
         return f"{self.name} - {self.get_craft_type_display()}"
 
@@ -113,6 +120,12 @@ class HeritageRoute(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # Speeds up filtering routes by type.
+        indexes = [
+            models.Index(fields=["route_type"], name="route_type_idx"),
+        ]
 
     def __str__(self):
         return self.name
