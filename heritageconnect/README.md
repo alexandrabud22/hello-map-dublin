@@ -22,9 +22,10 @@ More [screenshots](docs/screenshots/) include the mobile layout and route buffer
 Django, GeoDjango, Django REST Framework, PostgreSQL/PostGIS, Leaflet, OpenStreetMap,
 Bootstrap 5 and JavaScript.
 
-Four Docker containers run Nginx, Django/Gunicorn, PostGIS and PgAdmin on the
-`heritage_net` network (`172.28.0.0/24`). Nginx receives browser requests, Django handles
-the API and PostGIS stores the data. A named volume keeps the database between restarts.
+Docker containers run Nginx, Django/Gunicorn and PostGIS (plus optional PgAdmin) on two
+networks: `frontend` (Nginx and Django) and `backend` (Django, PostGIS and PgAdmin).
+Nginx is the only service the browser talks to; it serves static files and passes other
+requests to Django. PostGIS stores the data, and a named volume keeps it between restarts.
 
 ![Architecture](docs/architecture-diagram.png)
 
@@ -40,7 +41,7 @@ and relationships.
 
 Docker Desktop must be installed and running. Extract the submitted ZIP or clone the
 repository, then open a terminal in the `heritageconnect` folder containing `compose.yaml`.
-The application uses ports 8000 and 5050.
+The application uses port 8000 (and 5050 if PgAdmin is started).
 
 ### 1. Configure the environment
 
@@ -91,7 +92,8 @@ in `.env`. This account owns Meath Street Basketry for testing edit and delete.
 | Application | http://localhost:8000/ |
 | API documentation | http://localhost:8000/api/docs/ |
 | Django admin | http://localhost:8000/admin/ |
-| PgAdmin | http://localhost:5050/ |
+| PgAdmin (optional) | http://localhost:5050/ |
+| Health check | http://localhost:8000/health/ready/ |
 
 An administrator account can be created to assess region and route management:
 
@@ -99,7 +101,8 @@ An administrator account can be created to assess region and route management:
 docker compose exec web python manage.py createsuperuser
 ```
 
-For PgAdmin, sign in with `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` from
+PgAdmin is optional and only reachable from this computer. Start it with
+`docker compose --profile tools up -d`, then sign in with `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` from
 `.env`. Register a server using host `db`, port `5432`, and the `POSTGRES_DB`,
 `POSTGRES_USER` and `POSTGRES_PASSWORD` values from the same file.
 
@@ -149,10 +152,39 @@ The sample makers are fictional, cultural boundaries are approximate and routes 
 stored rather than calculated live. Map tiles and address lookup need internet access.
 The dataset is small, so large-scale performance has not been tested.
 
-This version runs locally over HTTP. Cloud deployment has not been tested. A Linux VM
-would use the same Docker setup, with the domain added to allowed hosts and CSRF origins,
-HTTPS configured in Nginx and PgAdmin access restricted. Secure cookies should only be
-enabled after HTTPS is working.
+## Production deployment
+
+`compose.deploy.yaml` is the server version of the stack (following the Lab 10 deployment
+pattern):
+
+- Only Nginx publishes a port. Django and PostGIS have no published ports.
+- PostGIS is on an `internal` backend network with no connection to the outside.
+- Django runs with `hello_map.deployment_settings` (`DEBUG = False`).
+- `/health/ready/` checks the database connection and is used by the Docker health checks.
+- Logs are rotated (3 x 10 MB per service) so they cannot fill the disk.
+- PgAdmin is not part of the deployment.
+
+Migrations, static files and sample data are a separate **release step**, not something
+the web container does on every start. Use the same project name (`-p heritage`) every time:
+
+```bash
+docker compose -p heritage -f compose.deploy.yaml build web
+docker compose -p heritage -f compose.deploy.yaml up -d db
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py migrate
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py collectstatic --noinput
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py load_heritage_data --if-empty
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py create_demo_user
+docker compose -p heritage -f compose.deploy.yaml up -d
+docker compose -p heritage -f compose.deploy.yaml ps
+```
+
+Locally the deployment stack is served at http://localhost:8080/. On the server, set
+`NGINX_HTTP_BIND=80` and put the server's domain in `DJANGO_ALLOWED_HOSTS` and
+`DJANGO_CSRF_TRUSTED_ORIGINS` in `.env`. Secure cookies (`DJANGO_SECURE_COOKIES=True`)
+should only be enabled after HTTPS is working.
+
+To release a code change: run `build web`, the `migrate` and `collectstatic` steps again,
+then `up -d web` and `restart nginx`.
 
 ## Credits
 

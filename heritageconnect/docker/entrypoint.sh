@@ -3,17 +3,29 @@
 # Stop startup if migrations or static file collection fail.
 set -e
 
-echo "==> Applying database migrations"
-# Set up the database before accepting requests.
-python manage.py migrate --noinput
+# "docker compose run web <command>" runs only that command
+# (for example a release step such as "python manage.py migrate").
+if [ "$#" -gt 0 ]; then
+    exec "$@"
+fi
 
-echo "==> Collecting static files"
-python manage.py collectstatic --noinput --clear --verbosity 0
+# Locally these steps run on every start for convenience.
+# On the server (compose.deploy.yaml) RUN_RELEASE_TASKS=false, and they are
+# run once as a separate release step, as in Lab 10.
+if [ "${RUN_RELEASE_TASKS:-true}" = "true" ]; then
+    echo "==> Applying database migrations"
+    python manage.py migrate --noinput
 
-# Load the sample map data on a new database, and make sure the demo user exists.
-echo "==> Loading sample data (only if the database is empty)"
-python manage.py load_heritage_data --if-empty
-python manage.py create_demo_user
+    echo "==> Collecting static files"
+    python manage.py collectstatic --noinput --clear --verbosity 0
+
+    # Load the sample map data on a new database, and make sure the demo user exists.
+    echo "==> Loading sample data (only if the database is empty)"
+    python manage.py load_heritage_data --if-empty
+    python manage.py create_demo_user
+else
+    echo "==> Skipping release tasks (run them as a separate release step)"
+fi
 
 # Only reload changed code when debug mode is enabled.
 RELOAD_FLAG=""

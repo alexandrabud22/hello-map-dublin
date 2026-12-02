@@ -417,6 +417,11 @@ class SpatialQueryTests(HeritageTestData):
 
 class PageTests(TestCase):
 
+    def test_health_check_reports_ready(self):
+        response = self.client.get("/health/ready/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ready"})
+
     def test_home_redirects_to_map(self):
         response = self.client.get("/")
         self.assertRedirects(response, "/heritage/", fetch_redirect_response=False)

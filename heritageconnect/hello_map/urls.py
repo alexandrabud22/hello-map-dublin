@@ -7,8 +7,13 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from heritage.web_views import register_view
 
+from .health import ready
+
 # Send the home page to the map and keep API and account URLs here.
 urlpatterns = [
+
+    # Used by the Docker health checks.
+    path("health/ready/", ready, name="ready"),
 
     path(
         "",
