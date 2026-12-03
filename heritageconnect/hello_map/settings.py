@@ -221,6 +221,9 @@ if os.getenv("DJANGO_SECURE_COOKIES", "False").lower() == "true":
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
     SECURE_SSL_REDIRECT = True
+    # The Docker health check calls Django over plain HTTP inside the
+    # container, so it must not be redirected to HTTPS.
+    SECURE_REDIRECT_EXEMPT = [r"^health/"]
 
 LOGGING = {
     "version": 1,

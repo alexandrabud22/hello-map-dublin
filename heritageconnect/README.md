@@ -178,10 +178,36 @@ docker compose -p heritage -f compose.deploy.yaml up -d
 docker compose -p heritage -f compose.deploy.yaml ps
 ```
 
-Locally the deployment stack is served at http://localhost:8080/. On the server, set
-`NGINX_HTTP_BIND=80` and put the server's domain in `DJANGO_ALLOWED_HOSTS` and
-`DJANGO_CSRF_TRUSTED_ORIGINS` in `.env`. Secure cookies (`DJANGO_SECURE_COOKIES=True`)
-should only be enabled after HTTPS is working.
+On the server, set `SERVER_NAME`, `NGINX_HTTP_BIND=80` and `NGINX_HTTPS_BIND=443`, and put
+the server's domain (plus `127.0.0.1,localhost` for the health checks) in
+`DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` in `.env`. See `.env.example`.
+
+### HTTPS (Let's Encrypt)
+
+Nginx uses `nginx/nginx.deploy.conf.template` on the server: port 80 only answers the
+Let's Encrypt check and the health check and redirects everything else to HTTPS (443).
+The certificate is kept in the `letsencrypt` Docker volume.
+
+Get the first certificate (Nginx is stopped for a moment so certbot can use port 80):
+
+```bash
+docker compose -p heritage -f compose.deploy.yaml stop nginx
+docker compose -p heritage -f compose.deploy.yaml run --rm -p 80:80 certbot certonly \
+  --standalone -d "$SERVER_NAME" --email you@example.com --agree-tos --no-eff-email
+docker compose -p heritage -f compose.deploy.yaml up -d
+```
+
+Then set `DJANGO_SECURE_COOKIES=True` in `.env` and run `up -d web` again. Certificates
+last 90 days; renew them (for example weekly with cron) with:
+
+```bash
+docker compose -p heritage -f compose.deploy.yaml run --rm certbot renew \
+  --webroot -w /var/www/certbot --quiet
+docker compose -p heritage -f compose.deploy.yaml exec nginx nginx -s reload
+```
+
+Because the deployment stack now expects a certificate, use the normal stack
+(`compose.yaml`, http://localhost:8000/) for local work.
 
 To release a code change: run `build web`, the `migrate` and `collectstatic` steps again,
 then `up -d web` and `restart nginx`.
