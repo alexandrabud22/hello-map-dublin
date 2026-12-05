@@ -1,4 +1,5 @@
 # Tests use a separate temporary database, not the saved workshop data.
+import json
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -431,6 +432,36 @@ class PageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "leaflet")
         self.assertContains(response, 'id="map"')
+
+# PWA files: the manifest makes the app installable, the service worker
+# makes it work offline. Both are served from the site root.
+class PwaTests(TestCase):
+
+    def test_manifest_has_name_icons_and_start_url(self):
+        response = self.client.get("/manifest.webmanifest")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/manifest+json")
+
+        manifest = json.loads(response.content)
+        self.assertEqual(manifest["name"], "HeritageConnect")
+        self.assertEqual(manifest["start_url"], "/heritage/")
+        self.assertEqual(manifest["display"], "standalone")
+        sizes = {icon["sizes"] for icon in manifest["icons"]}
+        self.assertIn("192x192", sizes)
+        self.assertIn("512x512", sizes)
+
+    def test_service_worker_is_served_as_javascript_from_root(self):
+        response = self.client.get("/sw.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/javascript")
+        self.assertContains(response, "addEventListener(\"fetch\"")
+        # The real static file names are written into the file.
+        self.assertContains(response, "/static/js/heritage_map")
+
+    def test_map_page_links_manifest(self):
+        response = self.client.get("/heritage/")
+        self.assertContains(response, 'rel="manifest"')
+        self.assertContains(response, 'id="offlineBanner"')
 
 # Check the page_size option used by the map.
 class PaginationTests(HeritageTestData):

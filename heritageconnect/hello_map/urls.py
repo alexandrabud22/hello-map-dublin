@@ -29,6 +29,26 @@ urlpatterns = [
 
     path("api/v1/", include("heritage.urls")),
 
+    # PWA files. They are Django templates (not static files) so they are
+    # served from the site root: a service worker only controls pages at or
+    # below its own URL, and /sw.js covers the whole site.
+    path(
+        "manifest.webmanifest",
+        TemplateView.as_view(
+            template_name="pwa/manifest.webmanifest",
+            content_type="application/manifest+json",
+        ),
+        name="pwa-manifest",
+    ),
+    path(
+        "sw.js",
+        TemplateView.as_view(
+            template_name="pwa/sw.js",
+            content_type="application/javascript",
+        ),
+        name="pwa-service-worker",
+    ),
+
     # Swagger uses this schema to show the API documentation.
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(

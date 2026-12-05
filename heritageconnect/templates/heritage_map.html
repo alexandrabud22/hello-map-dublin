@@ -18,6 +18,14 @@
 
     <title>HeritageConnect</title>
 
+    <!-- PWA: app name, icons and colours (makes the app installable). -->
+    <link rel="manifest" href="{% url 'pwa-manifest' %}">
+    <meta name="theme-color" content="#a2512e">
+    <link
+        rel="apple-touch-icon"
+        href="{% static 'images/icons/apple-touch-icon.png' %}"
+    >
+
     <link
         rel="stylesheet"
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -97,6 +105,16 @@
 
     <div class="nav-user-area">
 
+        <!-- Shown by heritage_map.js when the browser allows installing the app. -->
+        <button
+            id="installAppBtn"
+            class="install-app-btn"
+            type="button"
+            hidden
+        >
+            Install app
+        </button>
+
         {% if user.is_authenticated %}
 
             <span class="nav-username">
@@ -155,6 +173,17 @@
     </div>
 
 </header>
+
+<!-- Shown while the device has no internet connection. -->
+<div
+    id="offlineBanner"
+    class="offline-banner"
+    role="status"
+    hidden
+>
+    You're offline: showing saved data. Adding or editing artisans needs a connection.
+</div>
+
 
 <main class="page-shell">
 

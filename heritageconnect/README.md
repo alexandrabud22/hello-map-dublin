@@ -12,6 +12,7 @@ Registered users can add, edit and delete their own workshops.
 - Workshops inside a cultural region or within 200 m / 500 m of a route.
 - Login, registration and workshop CRUD, with owner and staff permissions.
 - Responsive layout and keyboard support for the Add/Edit window.
+- Progressive Web App: installable, and the map opens offline with the last saved data.
 
 ![HeritageConnect map](docs/screenshots/A23-main-map.png)
 
@@ -145,6 +146,35 @@ route lengths using a separate temporary database. Screenshots include
 [accessibility results](docs/screenshots/A30-lighthouse-accessibility.png),
 [data after restart](docs/screenshots/A28-data-persists-after-restart.png) and
 [spatial query plans](docs/screenshots/A29-spatial-index-query-plans.png).
+
+## Progressive Web App (PWA)
+
+HeritageConnect can be installed like an app and still opens without internet.
+
+| File | Purpose |
+| --- | --- |
+| `templates/pwa/manifest.webmanifest` | App name, icons, colours and start page (makes it installable) |
+| `templates/pwa/sw.js` | Service worker: saves files and data for offline use |
+| `static/images/icons/` | App icons (192 px, 512 px, maskable, Apple) |
+
+Both PWA files are Django templates served from the site root (`/manifest.webmanifest`,
+`/sw.js`). A service worker only controls pages at or below its own URL, so `/sw.js`
+covers the whole site. Being a template also lets it list the current fingerprinted
+static file names, so a new deployment updates the app automatically.
+
+Caching strategy:
+
+| Request | Strategy |
+| --- | --- |
+| Pages (`/heritage/`) | Network first, saved copy when offline |
+| API data (`/api/v1/`, GET only) | Network first, last loaded data when offline (max 60 items) |
+| Fingerprinted static files and CDN libraries | Cache first (these files never change) |
+| Map tiles already viewed | Cache first (max 300 tiles) |
+| Login, logout, admin, API docs, health check, any POST/PUT/DELETE | Never cached |
+
+To test it in Chrome: DevTools > **Application** > Manifest / Service workers, then tick
+**Offline** in the Network tab and reload. An "Install app" button appears in the header
+when Chrome allows installing. Service workers only run on HTTPS or `localhost`.
 
 ## Limitations and deployment
 

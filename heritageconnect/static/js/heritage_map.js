@@ -13,10 +13,12 @@ const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // Base maps the user can switch between with the layers button.
+// crossOrigin: true lets the service worker save viewed tiles for offline use.
 const baseMaps = {
     Street: L.tileLayer(OSM_TILE_URL, {
         attribution: OSM_ATTRIBUTION,
         maxZoom: 19,
+        crossOrigin: true,
     }),
     // Esri Light Gray: a calm background that does not need an API key.
     // Tiles exist up to zoom 16; Leaflet enlarges them for closer zooms.
@@ -26,6 +28,7 @@ const baseMaps = {
             attribution: "Tiles &copy; Esri",
             maxNativeZoom: 16,
             maxZoom: 19,
+            crossOrigin: true,
         }
     ),
     Satellite: L.tileLayer(
@@ -33,6 +36,7 @@ const baseMaps = {
         {
             attribution: "Tiles &copy; Esri",
             maxZoom: 19,
+            crossOrigin: true,
         }
     ),
     Terrain: L.tileLayer(
@@ -42,6 +46,7 @@ const baseMaps = {
                 OSM_ATTRIBUTION +
                 ', &copy; <a href="https://opentopomap.org">OpenTopoMap</a>',
             maxZoom: 17,
+            crossOrigin: true,
         }
     ),
 };
@@ -2755,5 +2760,64 @@ function locateUser() {
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
 }
+
+
+// ---------- PWA (installable app + offline use) ----------
+
+// Register the service worker (templates/pwa/sw.js, served at /sw.js).
+// Browsers only allow this on HTTPS or on localhost.
+if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch((error) => {
+            console.warn("Service worker could not be registered:", error);
+        });
+    });
+}
+
+// Show the offline banner while there is no connection.
+const offlineBanner = document.getElementById("offlineBanner");
+
+function updateOnlineStatus() {
+    offlineBanner.hidden = navigator.onLine;
+
+    if (!navigator.onLine) {
+        setStatus("Offline: showing the last saved data.");
+    }
+}
+
+window.addEventListener("offline", updateOnlineStatus);
+window.addEventListener("online", () => {
+    updateOnlineStatus();
+    setStatus("Back online. Reload the page to get the latest data.");
+});
+updateOnlineStatus();
+
+// "Install app" button. Chrome fires beforeinstallprompt when the app
+// can be installed; we keep the event and show our own button instead.
+const installAppBtn = document.getElementById("installAppBtn");
+let installPrompt = null;
+
+window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installPrompt = event;
+    installAppBtn.hidden = false;
+});
+
+installAppBtn.addEventListener("click", async () => {
+    if (!installPrompt) {
+        return;
+    }
+
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+
+    // The saved prompt can only be used once.
+    installPrompt = null;
+    installAppBtn.hidden = true;
+});
+
+window.addEventListener("appinstalled", () => {
+    installAppBtn.hidden = true;
+});
 
 initialiseMap();

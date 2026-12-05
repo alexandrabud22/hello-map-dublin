@@ -51,7 +51,8 @@ body {
 
     padding: 0 42px;
 
-    background: rgba(255, 253, 249, 0.97);
+    /* Solid colour so the page does not show through when scrolling. */
+    background: var(--surface);
 
     border-bottom: 1px solid var(--border);
 
@@ -1895,6 +1896,62 @@ textarea:focus-visible {
 /* Very small phones: the add button shows "+ Add" only. */
 @media (max-width: 400px) {
     .btn-long-label {
+        display: none;
+    }
+}
+
+/* ---------- PWA ---------- */
+
+/* Banner under the header while the device is offline.
+   It sticks just below the 72px header instead of hiding behind it. */
+.offline-banner {
+    position: sticky;
+    top: 72px;
+    z-index: 1999;
+
+    padding: 10px 16px;
+
+    background: #fdf1d8;
+    border-bottom: 1px solid #ecd39b;
+
+    color: #6b4e12;
+    font-size: 14px;
+    text-align: center;
+}
+
+/* "Install app" button in the header (only shown when installable). */
+.install-app-btn {
+    padding: 8px 14px;
+
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+
+    background: transparent;
+
+    color: var(--accent);
+    font-weight: 600;
+    white-space: nowrap;
+
+    cursor: pointer;
+}
+
+.install-app-btn:hover,
+.install-app-btn:focus-visible {
+    background: var(--accent);
+    color: #fff;
+}
+
+/* The [hidden] attribute must win over the display rules above. */
+.install-app-btn[hidden],
+.offline-banner[hidden] {
+    display: none;
+}
+
+/* Narrower screens have no room in the header, so the button is hidden.
+   Phone users install from the browser menu instead. It is also hidden
+   when the app is already running as an installed app. */
+@media (max-width: 1100px), (display-mode: standalone) {
+    .install-app-btn {
         display: none;
     }
 }
