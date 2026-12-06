@@ -1,0 +1,10 @@
+# Cordova command-line tools in a container (Lab 11).
+# Same Cordova version as on the host, so the browser build (Docker)
+# and the Android build (host + Android SDK) use the same tools.
+FROM node:20-bookworm-slim
+
+WORKDIR /workspace
+
+RUN npm install --global cordova@13.0.0 http-server@14.1.1
+
+CMD ["cordova", "--version"]

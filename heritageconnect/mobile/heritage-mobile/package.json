@@ -1,0 +1,28 @@
+{
+  "name": "ie.tudublin.heritageconnect",
+  "displayName": "HeritageConnect",
+  "version": "1.0.0",
+  "description": "Hybrid mobile app for HeritageConnect (Apache Cordova).",
+  "private": true,
+  "license": "UNLICENSED",
+  "cordova": {
+    "platforms": [
+      "browser",
+      "android"
+    ],
+    "plugins": {
+      "cordova-plugin-geolocation": {
+        "GPS_REQUIRED": "true"
+      },
+      "cordova-plugin-network-information": {},
+      "cordova-plugin-device": {}
+    }
+  },
+  "devDependencies": {
+    "cordova-android": "^15.1.0",
+    "cordova-browser": "^7.0.0",
+    "cordova-plugin-device": "^3.0.0",
+    "cordova-plugin-geolocation": "^5.0.0",
+    "cordova-plugin-network-information": "^3.1.0"
+  }
+}

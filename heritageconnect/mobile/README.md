@@ -1,0 +1,54 @@
+# HeritageConnect mobile app (Apache Cordova)
+
+A hybrid Android app made from the HeritageConnect front-end with Apache Cordova,
+following the Lab 11 structure. It uses the same Django/PostGIS API as the website.
+
+The screen follows the website's layout on one scrolling page: intro, filters, map,
+artisan cards and heritage route cards, in the same colours and fonts.
+
+| Feature | How |
+| --- | --- |
+| Map of artisans, cultural regions and heritage routes | Leaflet (bundled in `www/lib/`, works offline), craft pins and brown clusters like the website |
+| Search, craft and region filters | Filter the map markers and the artisan cards together |
+| Search Nearby / Find Nearest | From a tapped map point or the phone's GPS (`cordova-plugin-geolocation`); online uses the PostGIS `nearby` / `nearest` API, offline the distance is calculated on the phone |
+| Artisan details | Description, region, opening hours, tap-to-call phone, website, "Show on map" |
+| Heritage routes | Route cards; tapping one zooms the map to the route |
+| Online / offline | `cordova-plugin-network-information`; offline banner and last downloaded data from `localStorage` (`storage.js`) |
+| Login and + Add | Token login (`/api/v1/auth/token/`); logged-in users add a workshop at the tapped point or their GPS position |
+
+Code layout: `www/js/config.js` (settings), `storage.js` (saved data), `network.js`
+(online status and API requests), `auth.js` (token login), `map.js` (Leaflet),
+`app.js` (start-up and buttons).
+
+## Browser preview (in Docker, Lab 11 path)
+
+Start the main HeritageConnect stack first (`docker compose up -d` in the project folder),
+then from this `mobile/` folder:
+
+```bash
+docker compose build
+docker compose run --rm cordova cordova platform add browser
+docker compose run --rm cordova cordova plugin add cordova-plugin-geolocation
+docker compose run --rm cordova cordova plugin add cordova-plugin-network-information
+docker compose run --rm cordova cordova plugin add cordova-plugin-device
+docker compose run --rm cordova cordova build browser
+docker compose run --rm --service-ports preview
+```
+
+Open http://localhost:8002. The preview forwards `/api/` to the local app on port 8000.
+
+## Android APK (on the host, needs Android Studio's SDK)
+
+```bash
+cd heritage-mobile
+cordova platform add android
+cordova requirements android
+cordova build android
+cordova emulate android
+```
+
+The debug APK is written to
+`heritage-mobile/platforms/android/app/build/outputs/apk/debug/app-debug.apk`.
+The Android app calls the live API at
+`https://heritageconnect-ab.swedencentral.cloudapp.azure.com` (allowed by CORS for the
+origin `https://localhost`).
