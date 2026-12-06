@@ -1,6 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .auth_views import CurrentUserView, LoginTokenView, LogoutTokenView
 from .views import (
     ArtisanLocationViewSet,
     CulturalRegionViewSet,
@@ -14,5 +15,10 @@ router.register("regions", CulturalRegionViewSet, basename="region")
 router.register("routes", HeritageRouteViewSet, basename="heritage-route")
 
 urlpatterns = [
+    # Token login for the mobile app (see auth_views.py).
+    path("auth/token/", LoginTokenView.as_view(), name="auth-token"),
+    path("auth/logout/", LogoutTokenView.as_view(), name="auth-logout"),
+    path("auth/me/", CurrentUserView.as_view(), name="auth-me"),
+
     path("", include(router.urls)),
 ]

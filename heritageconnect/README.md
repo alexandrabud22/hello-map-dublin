@@ -137,6 +137,19 @@ under `/api/v1/`. The main resources are `artisans/`, `regions/` and `routes/`.
 Spatial data is returned as GeoJSON, and lists have 20 records per page. Changes require
 login and a CSRF token; workshop edits and deletes are limited to the owner or staff.
 
+The website logs in with a Django session. The mobile app uses **token login** instead
+(a phone app cannot easily share the browser's session cookie):
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/auth/token/` | Username + password -> `{"token", "username"}` (max 10 tries/minute) |
+| `GET /api/v1/auth/me/` | Checks a saved token (`Authorization: Token <key>`) |
+| `POST /api/v1/auth/logout/` | Deletes the token so it can no longer be used |
+
+The same owner/staff permissions apply to token requests. CORS is enabled only for
+`/api/` URLs and only for the origins in `DJANGO_CORS_ALLOWED_ORIGINS`
+(Cordova on Android uses `https://localhost`).
+
 ```bash
 docker compose exec web python manage.py test heritage -v 2
 ```

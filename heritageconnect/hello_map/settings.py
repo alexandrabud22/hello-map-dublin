@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     "django.contrib.gis",
 
     "rest_framework",
+    # Stores the login tokens used by the mobile app.
+    "rest_framework.authtoken",
     "rest_framework_gis",
     "django_filters",
     "corsheaders",
@@ -160,10 +162,11 @@ STORAGES = {
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Use login sessions for the API, with filtering and paginated lists.
+# The website logs in with sessions, the mobile app with tokens.
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
+        "rest_framework.authentication.TokenAuthentication",
     ],
 
     "DEFAULT_PERMISSION_CLASSES": [
@@ -199,10 +202,16 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "120/minute",
         "user": "300/minute",
+        # Login attempts (token endpoint), to slow down password guessing.
+        "login": "10/minute",
     },
 }
 
+# CORS: lets the mobile app (another origin, e.g. https://localhost on
+# Android) call the API. Only /api/ URLs get CORS headers. No cookies are
+# needed because the app sends a token in the Authorization header.
 CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ALLOWED_ORIGINS", "")
+CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
 
 SECURE_CONTENT_TYPE_NOSNIFF = True

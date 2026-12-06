@@ -4,8 +4,9 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .models import ArtisanLocation, CulturalRegion, HeritageRoute
@@ -432,6 +433,62 @@ class PageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "leaflet")
         self.assertContains(response, 'id="map"')
+
+# Token login used by the mobile (Cordova) app.
+class TokenLoginTests(HeritageTestData):
+
+    def login(self, password="pass12345!"):
+        return self.client.post(
+            "/api/v1/auth/token/",
+            {"username": "other", "password": password},
+            format="json",
+        )
+
+    def test_login_returns_token(self):
+        response = self.login()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["username"], "other")
+        self.assertTrue(Token.objects.filter(
+            user=self.other, key=response.data["token"]).exists())
+
+    def test_wrong_password_returns_error_and_no_token(self):
+        response = self.login(password="wrong")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["status"], 400)
+        self.assertFalse(Token.objects.filter(user=self.other).exists())
+
+    def test_token_can_add_artisan_and_check_user(self):
+        token = self.login().data["token"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+
+        me = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(me.data["username"], "other")
+
+        response = self.client.post(
+            "/api/v1/artisans/", artisan_feature(-6.262, 53.345),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        created = ArtisanLocation.objects.get(id=response.data["id"])
+        self.assertEqual(created.owner, self.other)
+
+    def test_logout_deletes_token(self):
+        token = self.login().data["token"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+
+        self.assertEqual(self.client.post("/api/v1/auth/logout/").status_code, 204)
+        self.assertFalse(Token.objects.filter(key=token).exists())
+        # The old token no longer works.
+        self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 401)
+
+    @override_settings(CORS_ALLOWED_ORIGINS=["https://localhost"])
+    def test_api_allows_the_mobile_app_origin(self):
+        response = self.client.get(
+            "/api/v1/artisans/", HTTP_ORIGIN="https://localhost"
+        )
+        self.assertEqual(
+            response["Access-Control-Allow-Origin"], "https://localhost"
+        )
 
 # PWA files: the manifest makes the app installable, the service worker
 # makes it work offline. Both are served from the site root.
