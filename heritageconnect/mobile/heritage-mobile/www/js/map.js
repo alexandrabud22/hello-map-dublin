@@ -39,14 +39,37 @@ class MapManager {
         L.control.scale({ imperial: false, position: "bottomright" }).addTo(this.map);
 
         // Group close markers into numbered circles (same as the website).
+        // No "spider" lines when a cluster is tapped (see onClusterClick).
         this.artisansLayer = L.markerClusterGroup
-            ? L.markerClusterGroup({ showCoverageOnHover: false })
+            ? L.markerClusterGroup({
+                showCoverageOnHover: false,
+                spiderfyOnMaxZoom: false,
+                zoomToBoundsOnClick: false,
+                disableClusteringAtZoom: 16,
+            })
             : L.layerGroup();
+        this.artisansLayer.on("clusterclick", (event) => this.onClusterClick(event.layer));
 
         this.regionsLayer = L.layerGroup().addTo(this.map);
         this.routesLayer = L.layerGroup().addTo(this.map);
         this.artisansLayer.addTo(this.map);
         this.searchLayer = L.layerGroup().addTo(this.map);
+        // Heritage places: a quiet layer of small ink dots (like the website).
+        this.heritageLayer = L.layerGroup().addTo(this.map);
+
+        // "✕ Hide heritage sites" button, only shown while places are shown.
+        const HideControl = L.Control.extend({
+            options: { position: "bottomleft" },
+            onAdd: () => {
+                const button = L.DomUtil.create("button", "heritage-hide-btn");
+                button.type = "button";
+                button.hidden = true;
+                L.DomEvent.disableClickPropagation(button);
+                L.DomEvent.on(button, "click", () => this.clearHeritage());
+                return button;
+            },
+        });
+        this.heritageHideButton = new HideControl().addTo(this.map).getContainer();
 
         // 📍 button under the zoom buttons (like the website's locate button).
         const LocateControl = L.Control.extend({
@@ -141,6 +164,7 @@ class MapManager {
 
             this.artisansLayer.addLayer(marker);
             this.markersById[feature.id] = marker;
+            marker.feature = feature; // used by the cluster list
         }
     }
 
@@ -182,20 +206,101 @@ class MapManager {
 
     clearSearch() {
         this.searchLayer.clearLayers();
+        this.clearHeritage();
     }
 
-    // Open a marker's popup (zooms into its cluster first).
+    // Remove the heritage circle and dots, and hide the button again.
+    clearHeritage() {
+        this.heritageLayer.clearLayers();
+        this.heritageHideButton.hidden = true;
+    }
+
+    // Small ink dots for the OpenStreetMap heritage places (like the
+    // website). Museums, castles and churches get a slightly bigger dot.
+    showHeritage(features, lat, lng, radius) {
+        this.heritageLayer.clearLayers();
+
+        // Soft dashed circle showing the search radius (like the website).
+        L.circle([lat, lng], {
+            radius: Number(radius),
+            color: CONFIG.HERITAGE_COLOR,
+            weight: 1,
+            dashArray: "4 6",
+            fillOpacity: 0.03,
+            interactive: false,
+        }).addTo(this.heritageLayer);
+
+        for (const feature of features) {
+            const [lng, lat] = feature.geometry.coordinates;
+            const p = feature.properties;
+            const isLandmark = CONFIG.HERITAGE_LANDMARKS.includes(p.category);
+
+            L.circleMarker([lat, lng], {
+                radius: isLandmark ? 7 : 5,
+                color: "#fff",
+                weight: 2,
+                fillColor: CONFIG.HERITAGE_COLOR,
+                fillOpacity: 0.85,
+            })
+                .bindPopup(
+                    `<strong>${escapeHtml(p.name)}</strong><br>` +
+                    `${escapeHtml(p.category_display)} · ${formatMetres(p.distance_m)}`
+                )
+                .addTo(this.heritageLayer);
+        }
+
+        this.heritageHideButton.textContent =
+            `✕ Hide ${features.length} heritage site${features.length === 1 ? "" : "s"}`;
+        this.heritageHideButton.hidden = false;
+    }
+
+    // Zoom to a workshop and open its popup. At zoom 17 there are no
+    // clusters, so the popup is opened at the workshop's position.
     focusArtisan(id) {
         const marker = this.markersById[id];
         if (!marker) {
             return;
         }
-        if (this.artisansLayer.zoomToShowLayer) {
-            this.artisansLayer.zoomToShowLayer(marker, () => marker.openPopup());
-        } else {
-            this.map.setView(marker.getLatLng(), 17);
-            marker.openPopup();
+        this.map.setView(marker.getLatLng(), 17);
+        this.openArtisanPopup(marker);
+    }
+
+    openArtisanPopup(marker) {
+        L.popup()
+            .setLatLng(marker.getLatLng())
+            .setContent(artisanPopup(marker.feature))
+            .openOn(this.map);
+    }
+
+    // Tapping a cluster: zoom in until the pins separate. If the workshops
+    // are almost on the same spot, show a short list of them instead.
+    onClusterClick(cluster) {
+        const bounds = cluster.getBounds();
+        const sizeInMetres = this.map.distance(bounds.getSouthWest(), bounds.getNorthEast());
+
+        if (sizeInMetres > 60 && this.map.getZoom() < this.map.getMaxZoom()) {
+            this.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
+            return;
         }
+
+        const box = document.createElement("div");
+        box.className = "cluster-list";
+        box.innerHTML = `<strong>${cluster.getChildCount()} artisans here</strong>`;
+
+        for (const marker of cluster.getAllChildMarkers()) {
+            const p = marker.feature.properties;
+            const craft = CONFIG.CRAFTS[p.craft_type] || CONFIG.CRAFTS.OTHER;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "cluster-list-item";
+            button.innerHTML =
+                `<span class="cluster-list-icon" style="background:${craft.color}">${craft.icon}</span>` +
+                `<span><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(craft.label)}</small></span>`;
+            button.addEventListener("click", () => this.openArtisanPopup(marker));
+            box.appendChild(button);
+        }
+
+        L.popup().setLatLng(cluster.getLatLng()).setContent(box).openOn(this.map);
     }
 
     focusRoute(id) {
@@ -239,6 +344,12 @@ function artisanPopup(feature) {
         `More details</button>` +
         `</div>`
     );
+}
+
+// 450 -> "450 m", 1500 -> "1.5 km"
+function formatMetres(metres) {
+    const value = Number(metres);
+    return value < 1000 ? `${Math.round(value)} m` : `${(value / 1000).toFixed(1)} km`;
 }
 
 // Treat names from the API as text, never as HTML.

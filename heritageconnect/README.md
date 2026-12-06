@@ -13,6 +13,8 @@ Registered users can add, edit and delete their own workshops.
 - Login, registration and workshop CRUD, with owner and staff permissions.
 - Responsive layout and keyboard support for the Add/Edit window.
 - Progressive Web App: installable, and the map opens offline with the last saved data.
+- **Heritage nearby:** museums, galleries, monuments and historic sites from OpenStreetMap
+  (Overpass API), saved in PostGIS and searched with `ST_DWithin` around any workshop.
 
 ![HeritageConnect map](docs/screenshots/A23-main-map.png)
 
@@ -150,6 +152,35 @@ The same owner/staff permissions apply to token requests. CORS is enabled only f
 `/api/` URLs and only for the origins in `DJANGO_CORS_ALLOWED_ORIGINS`
 (Cordova on Android uses `https://localhost`).
 
+### Heritage nearby (OpenStreetMap / Overpass API)
+
+Heritage places come from the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API),
+but the app never searches Overpass directly. Django downloads an area once, saves the places
+in PostGIS (`HeritageSite`) and remembers the area (`HeritageSiteArea`). Every search then
+runs in the database:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/heritage-sites/nearby/?lat=&lng=&radius_m=500` | Places within 100–2000 m, closest first, with `distance_m` |
+| `GET /api/v1/heritage-sites/?in_bbox=west,south,east,north` | Saved places inside a box (e.g. the map view) |
+
+1. `ST_Contains` on `HeritageSiteArea`: is this area already saved? If not, one Overpass
+   request downloads a 5 km × 5 km box around the point (`heritage/overpass.py`). If the main
+   Overpass server is busy, two public mirrors (private.coffee, VK Maps) are tried next.
+2. `ST_DWithin` + `ST_Distance` on `HeritageSite.location` (GiST index) find and sort the places.
+3. If Overpass is slow or down, the saved places are still returned (`"data": "unavailable"`).
+
+Only named places are kept, and churches only when OpenStreetMap marks them as historic.
+Dublin is downloaded in advance (in 9 tiles of about 4 km) so the demo does not depend on Overpass:
+
+```bash
+docker compose exec web python manage.py load_heritage_sites --if-empty
+```
+
+On the website: the **🏛 Heritage nearby** button in each workshop popup draws the search circle
+and the places inside it (*Reset map* clears them). The places are only shown on request, so the
+map stays clean. In the mobile app: the details card and **🏛 Heritage sites near me**.
+
 ```bash
 docker compose exec web python manage.py test heritage -v 2
 ```
@@ -217,6 +248,7 @@ docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py 
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py collectstatic --noinput
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py load_heritage_data --if-empty
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py create_demo_user
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py load_heritage_sites --if-empty
 docker compose -p heritage -f compose.deploy.yaml up -d
 docker compose -p heritage -f compose.deploy.yaml ps
 ```
@@ -259,7 +291,8 @@ then `up -d web` and `restart nginx`.
 
 Project setup is based on the CMPU4058 lab exercises (Weeks 1–4).
 Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
-with address lookup from Nominatim. Stored route geometry uses [OSRM](https://project-osrm.org/)
+with address lookup from Nominatim and heritage places from the
+[Overpass API](https://overpass-api.de/). Stored route geometry uses [OSRM](https://project-osrm.org/)
 walking routes from the FOSSGIS server (`routing.openstreetmap.de`).
 
 Libraries: [Django](https://www.djangoproject.com/),

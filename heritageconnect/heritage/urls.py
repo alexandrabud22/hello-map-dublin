@@ -6,6 +6,7 @@ from .views import (
     ArtisanLocationViewSet,
     CulturalRegionViewSet,
     HeritageRouteViewSet,
+    HeritageSiteViewSet,
 )
 
 # The router creates the usual CRUD URLs for each resource.
@@ -13,6 +14,7 @@ router = DefaultRouter()
 router.register("artisans", ArtisanLocationViewSet, basename="artisan")
 router.register("regions", CulturalRegionViewSet, basename="region")
 router.register("routes", HeritageRouteViewSet, basename="heritage-route")
+router.register("heritage-sites", HeritageSiteViewSet, basename="heritage-site")
 
 urlpatterns = [
     # Token login for the mobile app (see auth_views.py).

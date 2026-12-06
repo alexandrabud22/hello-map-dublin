@@ -44,6 +44,7 @@ class HeritageApp {
 
         byId("nearbyBtn").addEventListener("click", () => this.searchNearby());
         byId("nearestBtn").addEventListener("click", () => this.findNearest());
+        byId("heritageBtn").addEventListener("click", () => this.heritageNearMe());
         byId("clearSearchBtn").addEventListener("click", () => this.clearSearch());
 
         byId("reloadBtn").addEventListener("click", () => this.loadData());
@@ -337,13 +338,97 @@ class HeritageApp {
             <div class="details-actions">
                 <button id="showOnMapBtn" class="btn primary" type="button">Show on map</button>
             </div>
+            ${heritageSection("Heritage nearby")}
         `);
+
+        // Heritage places around this workshop (OpenStreetMap data).
+        const [lng, lat] = feature.geometry.coordinates;
+        this.connectHeritageSection(lat, lng);
 
         document.getElementById("showOnMapBtn").addEventListener("click", () => {
             closePanel();
             document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
             mapManager.focusArtisan(id);
         });
+    }
+
+    // ---------- Heritage nearby (OpenStreetMap places) ----------
+
+    // "🏛 Heritage sites near me": uses the tapped point or the phone's GPS.
+    async heritageNearMe() {
+        const point = await this.getSearchPoint();
+        if (!point) {
+            return;
+        }
+        openPanel(`
+            <h2>Heritage sites near you</h2>
+            <p class="muted">Around ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}.
+            Tap the map first to search somewhere else.</p>
+            ${heritageSection("Closest first")}
+        `);
+        this.connectHeritageSection(point.lat, point.lng);
+    }
+
+    // Load the list now and again when the radius is changed.
+    connectHeritageSection(lat, lng) {
+        const select = document.getElementById("heritageRadius");
+        select.addEventListener("change", () => this.loadHeritage(lat, lng, select.value));
+        this.loadHeritage(lat, lng, select.value);
+    }
+
+    // Django finds the places with PostGIS (and asks Overpass only for new
+    // areas). The answer is saved on the phone, so it also works offline.
+    async loadHeritage(lat, lng, radius) {
+        const list = document.getElementById("heritageList");
+        list.innerHTML = `<li class="muted">Searching OpenStreetMap…</li>`;
+
+        const params = new URLSearchParams({
+            lat: lat.toFixed(5),
+            lng: lng.toFixed(5),
+            radius_m: radius,
+        });
+        const cacheKey =
+            `${CONFIG.CACHE.HERITAGE_PREFIX}${lat.toFixed(4)}_${lng.toFixed(4)}_${radius}`;
+
+        const result = await network.fetchWithCache(
+            `${CONFIG.ENDPOINTS.HERITAGE_NEARBY}?${params}`, cacheKey
+        );
+
+        // The panel may have been closed or changed while waiting.
+        if (!document.body.contains(list)) {
+            return;
+        }
+
+        if (!result.data) {
+            list.innerHTML = `<li class="muted">Heritage places need an internet connection the first time.</li>`;
+            return;
+        }
+
+        const features = result.data.features || [];
+        mapManager.showHeritage(features, lat, lng, radius);
+
+        if (features.length === 0) {
+            list.innerHTML = `<li class="muted">No heritage sites within ${formatMetres(radius)}.</li>`;
+        } else {
+            list.innerHTML = features.slice(0, 10).map((f) => `
+                <li>
+                    <strong>🏛 ${escapeHtml(f.properties.name)}</strong>
+                    <span>${escapeHtml(f.properties.category_display)} · ${formatMetres(f.properties.distance_m)}</span>
+                </li>
+            `).join("");
+            if (features.length > 10) {
+                list.insertAdjacentHTML("beforeend",
+                    `<li class="muted">+ ${features.length - 10} more on the map</li>`);
+            }
+        }
+
+        if (result.fromCache) {
+            list.insertAdjacentHTML("beforeend", `<li class="muted">Offline: saved list.</li>`);
+        } else if (result.data.query && result.data.query.data === "unavailable") {
+            list.insertAdjacentHTML("beforeend",
+                `<li class="muted">OpenStreetMap is busy, showing saved places only.</li>`);
+        }
+        setStatus(`${features.length} heritage sites within ${formatMetres(radius)}`);
     }
 
     // ---------- Add artisan ----------
@@ -522,6 +607,24 @@ function artisanCard(f) {
 }
 
 // Lists come back paginated ({results: {features}}), searches as {features}.
+// The "Heritage nearby" part of a panel: radius choice + list.
+function heritageSection(title) {
+    return `
+        <section class="heritage-nearby">
+            <div class="heritage-head">
+                <h3>🏛 ${escapeHtml(title)}</h3>
+                <select id="heritageRadius" aria-label="Heritage search radius">
+                    <option value="500">500 m</option>
+                    <option value="1000">1 km</option>
+                    <option value="2000">2 km</option>
+                </select>
+            </div>
+            <ul id="heritageList" class="heritage-list"></ul>
+            <p class="muted small">Data © OpenStreetMap contributors</p>
+        </section>
+    `;
+}
+
 function featuresOf(data) {
     if (!data) {
         return [];

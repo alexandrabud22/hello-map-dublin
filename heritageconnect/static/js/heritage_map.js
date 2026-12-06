@@ -134,12 +134,76 @@ const artisanLayer = (
         ? L.markerClusterGroup({
             showCoverageOnHover: false,
             maxClusterRadius: 45,
-            spiderfyOnMaxZoom: true,
+
+            // No "spider" lines: clicks on a cluster are handled below.
+            spiderfyOnMaxZoom: false,
+            zoomToBoundsOnClick: false,
 
             disableClusteringAtZoom: 16,
         })
         : L.layerGroup()
 ).addTo(map);
+
+// Clicking a cluster: zoom in until the pins separate. If the workshops are
+// almost on the same spot (zooming would not separate them), show a small
+// list of them instead.
+artisanLayer.on("clusterclick", (event) => {
+    const cluster = event.layer;
+    const bounds = cluster.getBounds();
+    const sizeInMetres =
+        map.distance(bounds.getSouthWest(), bounds.getNorthEast());
+
+    if (sizeInMetres > 60 && map.getZoom() < map.getMaxZoom()) {
+        map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
+        return;
+    }
+
+    L.popup()
+        .setLatLng(cluster.getLatLng())
+        .setContent(clusterList(cluster.getAllChildMarkers()))
+        .openOn(map);
+});
+
+// The list shown for workshops on the same spot. Built as real elements
+// (not an HTML string) so each name can have its own click listener.
+function clusterList(markers) {
+    const box = document.createElement("div");
+    box.className = "cluster-list";
+
+    const title = document.createElement("h3");
+    title.textContent = `${markers.length} artisans here`;
+    box.appendChild(title);
+
+    markers.forEach((marker) => {
+        const item = artisanMarkers.find((entry) => entry.marker === marker);
+        if (!item) {
+            return;
+        }
+
+        const properties = item.feature.properties;
+        const style = CRAFT_STYLES[properties.craft_type] || CRAFT_STYLES.OTHER;
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cluster-list-item";
+        button.innerHTML =
+            `<span class="cluster-list-icon" style="background: ${style.color}">${style.icon}</span>` +
+            `<span><strong>${escapeHtml(properties.name)}</strong>` +
+            `<small>${escapeHtml(properties.craft_type_display)}</small></span>`;
+
+        // Open the normal artisan popup at that workshop.
+        button.addEventListener("click", () => {
+            L.popup()
+                .setLatLng(marker.getLatLng())
+                .setContent(createArtisanPopup(item.feature))
+                .openOn(map);
+        });
+
+        box.appendChild(button);
+    });
+
+    return box;
+}
 const regionLayer = L.layerGroup().addTo(map);
 const routeLayer = L.layerGroup().addTo(map);
 
@@ -379,6 +443,8 @@ function createArtisanPopup(feature) {
             <strong>Hours:</strong>
             ${escapeHtml(properties.opening_hours || "Not available")}
         </p>
+
+        ${heritagePopupSection(feature)}
     `;
 }
 
@@ -2098,6 +2164,7 @@ async function deleteArtisan(
 // Clear the searches and restore the full workshop list.
 function resetMap() {
     bufferLayer.clearLayers();
+    clearHeritageSites();
 
     // Remove the "my location" accuracy circle too.
     if (accuracyCircle) {
@@ -2761,6 +2828,220 @@ function locateUser() {
     );
 }
 
+
+// ---------- Heritage nearby (OpenStreetMap places, Overpass API) ----------
+// Django downloads the places from Overpass once and saves them in PostGIS
+// (see heritage/overpass.py). The map only asks our own API.
+// The places are only shown when the user asks (button in an artisan
+// popup), so the map stays clean and the artisans stay the main thing.
+
+const HERITAGE_COLOR = "#3d3631";
+
+// Museums, galleries, castles, churches and archaeology get a bigger dot.
+const HERITAGE_LANDMARKS = ["MUSEUM", "GALLERY", "CASTLE", "CHURCH", "ARCHAEOLOGY"];
+
+// The search circle and the places found.
+const heritageLayer = L.layerGroup().addTo(map);
+
+// "✕ Hide heritage sites" button in the bottom-left corner of the map.
+// It only appears while heritage places are shown.
+const HeritageHideControl = L.Control.extend({
+    options: { position: "bottomleft" },
+
+    onAdd: function () {
+        const button = L.DomUtil.create("button", "heritage-hide-btn");
+        button.type = "button";
+        button.hidden = true;
+
+        // Clicking the button must not also click the map underneath.
+        L.DomEvent.disableClickPropagation(button);
+        L.DomEvent.on(button, "click", clearHeritageSites);
+        return button;
+    },
+});
+
+const heritageHideButton =
+    new HeritageHideControl().addTo(map).getContainer();
+
+// Remove the circle and the dots, and hide the button again.
+function clearHeritageSites() {
+    heritageLayer.clearLayers();
+    heritageHideButton.hidden = true;
+}
+
+// 450 -> "450 m", 1500 -> "1.5 km"
+function formatMetres(metres) {
+    const value = Number(metres);
+    return value < 1000
+        ? `${Math.round(value)} m`
+        : `${(value / 1000).toFixed(1)} km`;
+}
+
+// Extra part of the artisan popup: button + radius + empty list.
+// The workshop's position is kept in data- attributes for the search.
+function heritagePopupSection(feature) {
+    const coordinates = feature.geometry?.coordinates;
+
+    if (!coordinates) {
+        return "";
+    }
+
+    return `
+        <div class="popup-heritage"
+             data-lat="${coordinates[1]}"
+             data-lng="${coordinates[0]}">
+            <div class="popup-heritage-controls">
+                <button type="button" class="popup-heritage-btn">
+                    🏛 Heritage nearby
+                </button>
+                <select class="popup-heritage-radius" aria-label="Heritage search radius">
+                    <option value="500">500 m</option>
+                    <option value="1000">1 km</option>
+                    <option value="2000">2 km</option>
+                </select>
+            </div>
+            <ul class="popup-heritage-list"></ul>
+        </div>
+    `;
+}
+
+// One heritage place: a small ink dot, name on hover, details on click.
+function heritageMarker(feature) {
+    const coordinates = feature.geometry.coordinates;
+    const properties = feature.properties;
+    const isLandmark = HERITAGE_LANDMARKS.includes(properties.category);
+
+    return L.circleMarker(
+        [coordinates[1], coordinates[0]],
+        {
+            radius: isLandmark ? 7 : 5,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: HERITAGE_COLOR,
+            fillOpacity: 0.9,
+        }
+    ).bindTooltip(escapeHtml(properties.name), {
+        direction: "top",
+        offset: [0, -6],
+        className: "heritage-tooltip",
+    }).bindPopup(`
+        <h3>${escapeHtml(properties.name)}</h3>
+        <p>${escapeHtml(properties.category_display)} · ${formatMetres(properties.distance_m)}</p>
+        <p>
+            <a href="${escapeHtml(properties.osm_url)}" target="_blank" rel="noopener">
+                View on OpenStreetMap
+            </a>
+        </p>
+    `);
+}
+
+// Draw the search circle around the workshop and the places inside it.
+function drawHeritageSites(lat, lng, radius, features) {
+    heritageLayer.clearLayers();
+
+    L.circle([lat, lng], {
+        radius: Number(radius),
+        color: HERITAGE_COLOR,
+        weight: 1,
+        dashArray: "4 6",
+        fillOpacity: 0.03,
+        interactive: false,
+    }).addTo(heritageLayer);
+
+    features.forEach((feature) => {
+        heritageMarker(feature).addTo(heritageLayer);
+    });
+
+    // Show the hide button with the number of places.
+    heritageHideButton.textContent =
+        `✕ Hide ${features.length} heritage site${features.length === 1 ? "" : "s"}`;
+    heritageHideButton.hidden = false;
+}
+
+// Popup button: find heritage places around this workshop.
+async function showHeritageNearby(box, popup) {
+    const list = box.querySelector(".popup-heritage-list");
+    const radius = box.querySelector(".popup-heritage-radius").value;
+    const lat = Number(box.dataset.lat);
+    const lng = Number(box.dataset.lng);
+
+    list.innerHTML = "<li>Searching OpenStreetMap…</li>";
+    popup.update();
+
+    try {
+        const response = await fetch(
+            `/api/v1/heritage-sites/nearby/?lat=${lat}&lng=${lng}&radius_m=${radius}`
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error?.message || "Unable to load heritage sites."
+            );
+        }
+
+        const features = data.features || [];
+        drawHeritageSites(lat, lng, radius, features);
+
+        if (features.length === 0) {
+            list.innerHTML =
+                `<li>No heritage sites within ${formatMetres(radius)}.</li>`;
+        } else {
+            // The 5 closest in the popup; all of them are on the map.
+            list.innerHTML = features
+                .slice(0, 5)
+                .map((feature) => `
+                    <li>
+                        ${escapeHtml(feature.properties.name)}
+                        <span>
+                            ${escapeHtml(feature.properties.category_display)}
+                            · ${formatMetres(feature.properties.distance_m)}
+                        </span>
+                    </li>
+                `)
+                .join("");
+
+            if (features.length > 5) {
+                list.insertAdjacentHTML(
+                    "beforeend",
+                    `<li class="popup-heritage-note">+ ${features.length - 5} more on the map</li>`
+                );
+            }
+        }
+
+        // Overpass was down: say the list may not be complete.
+        if (data.query?.data === "unavailable") {
+            list.insertAdjacentHTML(
+                "beforeend",
+                `<li class="popup-heritage-note">OpenStreetMap is busy, showing saved places only.</li>`
+            );
+        }
+
+        setStatus(
+            `${features.length} heritage sites within ${formatMetres(radius)} of this workshop (© OpenStreetMap contributors).`
+        );
+    } catch (error) {
+        list.innerHTML = `<li>${escapeHtml(error.message)}</li>`;
+    }
+
+    // The popup got taller, so Leaflet has to re-position it.
+    popup.update();
+}
+
+// Connect the popup button each time an artisan popup opens.
+map.on("popupopen", (event) => {
+    const box =
+        event.popup.getElement()?.querySelector(".popup-heritage");
+
+    if (!box) {
+        return;
+    }
+
+    box.querySelector(".popup-heritage-btn").addEventListener(
+        "click",
+        () => showHeritageNearby(box, event.popup)
+    );
+});
 
 // ---------- PWA (installable app + offline use) ----------
 

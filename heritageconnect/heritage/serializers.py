@@ -4,7 +4,7 @@ from django.contrib.gis.geos import MultiPolygon
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
-from .models import ArtisanLocation, CulturalRegion, HeritageRoute
+from .models import ArtisanLocation, CulturalRegion, HeritageRoute, HeritageSite
 
 # Limit workshop coordinates to a box around Ireland.
 IRELAND_BOUNDS = {
@@ -195,3 +195,28 @@ class HeritageRouteSerializer(GeoFeatureModelSerializer):
                 "A route needs at least two points."
             )
         return value
+
+# Read-only: these places come from OpenStreetMap, users do not edit them.
+class HeritageSiteSerializer(GeoFeatureModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display", read_only=True
+    )
+    osm_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HeritageSite
+        geo_field = "location"
+        fields = (
+            "id",
+            "name",
+            "category",
+            "category_display",
+            "website",
+            "wikipedia",
+            "osm_url",
+        )
+        read_only_fields = fields
+
+    def get_osm_url(self, obj):
+        # Link back to the place on openstreetmap.org (credit to OSM).
+        return f"https://www.openstreetmap.org/{obj.osm_type}/{obj.osm_id}"

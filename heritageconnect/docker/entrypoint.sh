@@ -23,6 +23,10 @@ if [ "${RUN_RELEASE_TASKS:-true}" = "true" ]; then
     echo "==> Loading sample data (only if the database is empty)"
     python manage.py load_heritage_data --if-empty
     python manage.py create_demo_user
+
+    # The OpenStreetMap heritage places are NOT downloaded here: Overpass can
+    # take minutes when busy, and the web server must start quickly (health
+    # check). Run "python manage.py load_heritage_sites --if-empty" by hand.
 else
     echo "==> Skipping release tasks (run them as a separate release step)"
 fi

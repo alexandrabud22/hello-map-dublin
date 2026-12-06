@@ -1,7 +1,13 @@
 from django.contrib import admin
 from django.contrib.gis.admin import GISModelAdmin
 
-from .models import ArtisanLocation, CulturalRegion, HeritageRoute
+from .models import (
+    ArtisanLocation,
+    CulturalRegion,
+    HeritageRoute,
+    HeritageSite,
+    HeritageSiteArea,
+)
 
 # GISModelAdmin gives staff a map for editing the spatial fields.
 @admin.register(ArtisanLocation)
@@ -55,4 +61,31 @@ class HeritageRouteAdmin(GISModelAdmin):
     search_fields = (
         "name",
         "description",
+    )
+
+# Places downloaded from OpenStreetMap (see heritage/overpass.py).
+@admin.register(HeritageSite)
+class HeritageSiteAdmin(GISModelAdmin):
+    list_display = (
+        "name",
+        "category",
+        "osm_type",
+        "osm_id",
+        "updated_at",
+    )
+
+    list_filter = (
+        "category",
+    )
+
+    search_fields = (
+        "name",
+    )
+
+@admin.register(HeritageSiteArea)
+class HeritageSiteAreaAdmin(GISModelAdmin):
+    list_display = (
+        "id",
+        "site_count",
+        "fetched_at",
     )

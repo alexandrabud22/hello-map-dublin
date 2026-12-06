@@ -13,6 +13,7 @@ artisan cards and heritage route cards, in the same colours and fonts.
 | Search Nearby / Find Nearest | From a tapped map point or the phone's GPS (`cordova-plugin-geolocation`); online uses the PostGIS `nearby` / `nearest` API, offline the distance is calculated on the phone |
 | Artisan details | Description, region, opening hours, tap-to-call phone, website, "Show on map" |
 | Heritage routes | Route cards; tapping one zooms the map to the route |
+| Heritage nearby | OpenStreetMap museums, monuments and historic sites around a workshop or the phone's GPS (`/api/v1/heritage-sites/nearby/`), 500 m / 1 km / 2 km, purple circles on the map; the last answer is saved for offline use |
 | Online / offline | `cordova-plugin-network-information`; offline banner and last downloaded data from `localStorage` (`storage.js`) |
 | Login and + Add | Token login (`/api/v1/auth/token/`); logged-in users add a workshop at the tapped point or their GPS position |
 

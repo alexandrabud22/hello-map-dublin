@@ -2,14 +2,24 @@
 import json
 from unittest import mock
 
+import requests
 from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.management import call_command
 from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
 from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import ArtisanLocation, CulturalRegion, HeritageRoute
+from .models import (
+    ArtisanLocation,
+    CulturalRegion,
+    HeritageRoute,
+    HeritageSite,
+    HeritageSiteArea,
+)
+from .overpass import parse_elements
 
 def square(min_lng, min_lat, max_lng, max_lat):
     return Polygon(
@@ -568,3 +578,173 @@ class ErrorFormatTests(HeritageTestData):
 
         self.assert_error_shape(response, 500)
         self.assertNotIn("secret internal detail", response.content.decode())
+
+# A fake Overpass answer, so the tests never need the internet.
+FAKE_OVERPASS = {
+    "elements": [
+        {"type": "node", "id": 1, "lat": 53.3450, "lon": -6.2650,
+         "tags": {"name": "Test Museum", "tourism": "museum"}},
+        # Ways (buildings) come with a "center" instead of lat/lon.
+        {"type": "way", "id": 2, "center": {"lat": 53.3460, "lon": -6.2650},
+         "tags": {"name": "Test Castle", "historic": "castle"}},
+        # About 1.7 km north: outside 500 m, inside 2 km.
+        {"type": "node", "id": 3, "lat": 53.3600, "lon": -6.2650,
+         "tags": {"name": "Far Monument", "historic": "monument"}},
+        # No name: skipped.
+        {"type": "node", "id": 4, "lat": 53.3451, "lon": -6.2651,
+         "tags": {"historic": "memorial"}},
+    ]
+}
+
+def fake_overpass_response():
+    response = mock.Mock()
+    response.json.return_value = FAKE_OVERPASS
+    response.raise_for_status.return_value = None
+    return response
+
+NEARBY_URL = "/api/v1/heritage-sites/nearby/?lat=53.3450&lng=-6.2650"
+
+# "Heritage nearby": OpenStreetMap places saved in PostGIS (Overpass mocked).
+@mock.patch("heritage.overpass.requests.post")
+class HeritageSiteTests(APITestCase):
+
+    def setUp(self):
+        # Start every test with an empty rate-limit counter.
+        cache.clear()
+
+    def test_nearby_downloads_saves_and_sorts_by_distance(self, post):
+        post.return_value = fake_overpass_response()
+
+        response = self.client.get(NEARBY_URL + "&radius_m=500")
+
+        self.assertEqual(response.status_code, 200)
+        names = [f["properties"]["name"] for f in response.data["features"]]
+        self.assertEqual(names, ["Test Museum", "Test Castle"])
+        self.assertEqual(response.data["features"][0]["properties"]["distance_m"], 0)
+        self.assertEqual(response.data["query"]["data"], "downloaded")
+
+        # 3 named places saved, plus the area that was downloaded.
+        self.assertEqual(HeritageSite.objects.count(), 3)
+        self.assertEqual(HeritageSiteArea.objects.count(), 1)
+        self.assertEqual(post.call_count, 1)
+
+    def test_second_search_uses_the_saved_area(self, post):
+        post.return_value = fake_overpass_response()
+
+        self.client.get(NEARBY_URL + "&radius_m=500")
+        response = self.client.get(NEARBY_URL + "&radius_m=2000")
+
+        # Overpass was only asked once; the bigger search finds all three.
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(response.data["query"]["data"], "saved")
+        self.assertEqual(response.data["count"], 3)
+
+    def test_overpass_down_still_returns_saved_places(self, post):
+        post.side_effect = requests.ConnectionError("Overpass is down")
+        HeritageSite.objects.create(
+            osm_type="node", osm_id=99, name="Saved Gallery",
+            category="GALLERY", location=Point(-6.2650, 53.3452, srid=4326),
+        )
+
+        response = self.client.get(NEARBY_URL)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["query"]["data"], "unavailable")
+        self.assertEqual(response.data["features"][0]["properties"]["name"], "Saved Gallery")
+        # The failed area is not remembered, so it is tried again next time.
+        self.assertEqual(HeritageSiteArea.objects.count(), 0)
+
+    def test_radius_too_big_returns_400(self, post):
+        response = self.client.get(NEARBY_URL + "&radius_m=5000")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("radius_m", response.data["error"]["details"])
+        post.assert_not_called()
+
+    def test_list_can_be_limited_to_the_map_view(self, post):
+        HeritageSite.objects.create(
+            osm_type="node", osm_id=1, name="Inside", category="MUSEUM",
+            location=Point(-6.2650, 53.3450, srid=4326),
+        )
+        HeritageSite.objects.create(
+            osm_type="node", osm_id=2, name="Outside", category="MUSEUM",
+            location=Point(-6.2000, 53.3000, srid=4326),
+        )
+
+        response = self.client.get(
+            "/api/v1/heritage-sites/?in_bbox=-6.27,53.34,-6.26,53.35"
+        )
+
+        names = [f["properties"]["name"] for f in response.data["results"]["features"]]
+        self.assertEqual(names, ["Inside"])
+        post.assert_not_called()
+
+    def test_heritage_sites_are_read_only(self, post):
+        response = self.client.post("/api/v1/heritage-sites/", {}, format="json")
+        self.assertEqual(response.status_code, 405)
+
+    def test_load_command_saves_dublin_places(self, post):
+        post.return_value = fake_overpass_response()
+
+        with mock.patch("heritage.management.commands.load_heritage_sites.time.sleep"):
+            call_command("load_heritage_sites", stdout=mock.Mock())
+            tiles = post.call_count
+            call_command("load_heritage_sites", "--if-empty", stdout=mock.Mock())
+
+        # Dublin is split into tiles, each one remembered as an area.
+        self.assertGreater(tiles, 1)
+        self.assertEqual(HeritageSiteArea.objects.count(), tiles)
+        # The same places in several tiles are saved only once.
+        self.assertEqual(HeritageSite.objects.count(), 3)
+        # --if-empty skipped the second download.
+        self.assertEqual(post.call_count, tiles)
+
+    def test_second_run_only_downloads_missing_tiles(self, post):
+        post.return_value = fake_overpass_response()
+
+        with mock.patch("heritage.management.commands.load_heritage_sites.time.sleep"):
+            call_command("load_heritage_sites", stdout=mock.Mock())
+            tiles = post.call_count
+            # Forget one tile, as if it had failed the first time.
+            HeritageSiteArea.objects.order_by("id").first().delete()
+            call_command("load_heritage_sites", stdout=mock.Mock())
+
+        self.assertEqual(post.call_count, tiles + 1)
+
+    def test_runtime_error_remark_counts_as_a_failure(self, post):
+        # "200 OK" but cut off by the server: try the next server.
+        cut_off = mock.Mock()
+        cut_off.raise_for_status.return_value = None
+        cut_off.json.return_value = {
+            "elements": [], "remark": "runtime error: Query timed out",
+        }
+        post.side_effect = [cut_off, fake_overpass_response()]
+
+        response = self.client.get(NEARBY_URL)
+
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(response.data["count"], 2)
+
+    def test_busy_server_falls_back_to_the_next_one(self, post):
+        busy = mock.Mock()
+        busy.raise_for_status.side_effect = requests.HTTPError("502 Bad Gateway")
+        post.side_effect = [busy, fake_overpass_response()]
+
+        response = self.client.get(NEARBY_URL)
+
+        self.assertEqual(response.data["query"]["data"], "downloaded")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(response.data["count"], 2)
+
+    def test_categories_from_openstreetmap_tags(self, post):
+        sites = parse_elements([
+            {"type": "way", "id": 5, "center": {"lat": 53.3, "lon": -6.2},
+             "tags": {"name": "Old House Museum", "historic": "building",
+                      "tourism": "museum"}},
+            {"type": "node", "id": 6, "lat": 53.3, "lon": -6.2,
+             "tags": {"name": "Old Abbey", "historic": "abbey"}},
+        ])
+        # A historic building used as a museum counts as a museum.
+        self.assertEqual([s.category for s in sites], ["MUSEUM", "CHURCH"])
+        post.assert_not_called()
+

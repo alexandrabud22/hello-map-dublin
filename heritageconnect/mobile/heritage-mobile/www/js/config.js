@@ -20,6 +20,8 @@ const CONFIG = {
         LOGIN: "/api/v1/auth/token/",
         LOGOUT: "/api/v1/auth/logout/",
         ME: "/api/v1/auth/me/",
+        // OpenStreetMap heritage places, saved in PostGIS by Django.
+        HERITAGE_NEARBY: "/api/v1/heritage-sites/nearby/",
     },
 
     MAP: {
@@ -38,7 +40,13 @@ const CONFIG = {
         ROUTES_KEY: "hc_routes",
         TOKEN_KEY: "hc_token",
         USERNAME_KEY: "hc_username",
+        // One saved answer per place and radius, e.g. hc_heritage_53.3450_-6.2650_500
+        HERITAGE_PREFIX: "hc_heritage_",
     },
+
+    // Dark ink, the same as the website's heritage sites.
+    HERITAGE_COLOR: "#3d3631",
+    HERITAGE_LANDMARKS: ["MUSEUM", "GALLERY", "CASTLE", "CHURCH", "ARCHAEOLOGY"],
 
     // Same colours and icons as the website.
     CRAFTS: {

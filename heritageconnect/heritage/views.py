@@ -16,17 +16,32 @@ from django.db.models.functions import Cast
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import viewsets
+from rest_framework.settings import api_settings
+from rest_framework.throttling import (
+    AnonRateThrottle,
+    ScopedRateThrottle,
+    UserRateThrottle,
+)
+from rest_framework_gis.filters import InBBoxFilter
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
-from .models import IRISH_TM_SRID, ArtisanLocation, CulturalRegion, HeritageRoute
+from .models import (
+    IRISH_TM_SRID,
+    ArtisanLocation,
+    CulturalRegion,
+    HeritageRoute,
+    HeritageSite,
+)
+from .overpass import ensure_sites_near
 from .permissions import IsOwnerOrReadOnly, IsStaffOrReadOnly
 from .serializers import (
     ArtisanLocationSerializer,
     CulturalRegionSerializer,
     HeritageRouteSerializer,
+    HeritageSiteSerializer,
 )
 
 # Django has no built-in ST_Buffer function, so this small class adds it.
@@ -40,6 +55,12 @@ MAX_RADIUS_KM = 50
 
 DEFAULT_BUFFER_M = 200
 MAX_BUFFER_M = 2000
+
+# Heritage places search (OpenStreetMap data).
+DEFAULT_HERITAGE_RADIUS_M = 500
+MIN_HERITAGE_RADIUS_M = 100
+MAX_HERITAGE_RADIUS_M = 2000
+MAX_HERITAGE_RESULTS = 50
 
 # Read a number from the URL and check it is in the allowed range.
 def get_float_param(params, name, minimum, maximum):
@@ -373,6 +394,99 @@ class HeritageRouteViewSet(viewsets.ModelViewSet):
                     "route_name": route.name,
                     "distance_m": distance_m,
                     "search_area": json.loads(search_area.geojson),
+                },
+            )
+        )
+
+# Heritage places from OpenStreetMap (Overpass API), saved in PostGIS.
+# Read-only: the data comes from OSM, so nobody edits it through the API.
+class HeritageSiteViewSet(viewsets.ReadOnlyModelViewSet):
+
+    queryset = HeritageSite.objects.order_by("name")
+    serializer_class = HeritageSiteSerializer
+
+    # Only the nearby search sets a scope (see below); the plain list uses
+    # the normal limits. DRF needs the attribute to exist on the class.
+    throttle_scope = None
+
+    # The normal filters plus ?in_bbox=west,south,east,north, so the map
+    # only asks for the places inside the part of the map on screen.
+    filter_backends = [*api_settings.DEFAULT_FILTER_BACKENDS, InBBoxFilter]
+    bbox_filter_field = "location"
+    filterset_fields = ["category"]
+    search_fields = ["name"]
+    ordering_fields = ["name", "category"]
+
+    @extend_schema(
+        parameters=[
+            LAT_PARAM,
+            LNG_PARAM,
+            OpenApiParameter(
+                "radius_m", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
+                description=(
+                    f"Search radius in metres ({MIN_HERITAGE_RADIUS_M} to "
+                    f"{MAX_HERITAGE_RADIUS_M}, default {DEFAULT_HERITAGE_RADIUS_M})"
+                ),
+            ),
+            OpenApiParameter(
+                "category", OpenApiTypes.STR, OpenApiParameter.QUERY,
+                description="Optional category, e.g. MUSEUM or CASTLE",
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    )
+    # This search may call Overpass, so it has its own, lower rate limit.
+    @action(
+        detail=False,
+        methods=["get"],
+        throttle_classes=[AnonRateThrottle, UserRateThrottle, ScopedRateThrottle],
+        throttle_scope="overpass",
+    )
+    # GET /api/v1/heritage-sites/nearby/?lat=&lng=&radius_m=
+    def nearby(self, request):
+
+        lat, lng, point = get_point_from_params(request.query_params)
+
+        if request.query_params.get("radius_m") in (None, ""):
+            radius_m = DEFAULT_HERITAGE_RADIUS_M
+        else:
+            radius_m = get_float_param(
+                request.query_params, "radius_m",
+                MIN_HERITAGE_RADIUS_M, MAX_HERITAGE_RADIUS_M,
+            )
+
+        # Download the area from Overpass only if it is not saved yet.
+        data_status = ensure_sites_near(lat, lng, radius_m)
+
+        # Same spatial search as the artisans: ST_DWithin uses the GiST
+        # index to narrow it down, then ST_Distance checks real metres
+        # and sorts the places closest first.
+        sites = list(
+            self.filter_queryset(self.get_queryset())
+            .filter(
+                location__dwithin=(
+                    point, degrees_covering_km(radius_m / 1000, lat)
+                )
+            )
+            .filter(location__distance_lte=(point, D(m=radius_m)))
+            .annotate(distance=Distance("location", point))
+            .order_by("distance")[:MAX_HERITAGE_RESULTS]
+        )
+
+        features = self.get_serializer(sites, many=True).data["features"]
+        for feature, site in zip(features, sites):
+            feature["properties"]["distance_m"] = round(site.distance.m)
+
+        return Response(
+            feature_collection(
+                features,
+                {
+                    "lat": lat,
+                    "lng": lng,
+                    "radius_m": radius_m,
+                    # "saved", "downloaded" or "unavailable" (see overpass.py)
+                    "data": data_status,
+                    "source": "© OpenStreetMap contributors (Overpass API)",
                 },
             )
         )

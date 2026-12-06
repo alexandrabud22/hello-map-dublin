@@ -1955,3 +1955,176 @@ textarea:focus-visible {
         display: none;
     }
 }
+
+/* ---------- Heritage nearby (OpenStreetMap places) ---------- */
+.popup-heritage {
+    margin-top: 10px;
+    padding-top: 8px;
+
+    border-top: 1px solid var(--border);
+}
+
+.popup-heritage-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.popup-heritage-btn {
+    padding: 5px 9px;
+
+    border: none;
+    border-radius: 8px;
+
+    background: #3d3631;
+    color: #ffffff;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.popup-heritage-btn:hover {
+    background: #1f1b18;
+}
+
+.popup-heritage-radius {
+    padding: 4px;
+
+    border: 1px solid var(--border);
+    border-radius: 6px;
+
+    font-size: 12px;
+}
+
+.popup-heritage-list {
+    max-height: 160px;
+    overflow-y: auto;
+
+    margin: 8px 0 0;
+    padding: 0;
+
+    list-style: none;
+
+    font-size: 12px;
+    color: var(--text);
+}
+
+.popup-heritage-list li {
+    padding: 4px 0;
+}
+
+.popup-heritage-list li span {
+    display: block;
+
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.popup-heritage-note {
+    color: var(--muted);
+    font-style: italic;
+}
+
+/* Name shown when hovering over a heritage dot. */
+.heritage-tooltip {
+    padding: 3px 8px;
+
+    border: none;
+    border-radius: 6px;
+
+    background: #3d3631;
+    color: #ffffff;
+
+    font-size: 11px;
+    font-weight: 600;
+
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.heritage-tooltip::before {
+    border-top-color: #3d3631;
+}
+
+/* "✕ Hide heritage sites" button on the map (bottom-left). */
+.heritage-hide-btn {
+    margin-bottom: 6px;
+    padding: 7px 12px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    background: var(--surface);
+    color: var(--text);
+
+    box-shadow: var(--shadow);
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.heritage-hide-btn:hover {
+    background: var(--surface-alt);
+}
+
+.heritage-hide-btn[hidden] {
+    display: none;
+}
+
+/* List shown when several workshops are on the same spot. */
+.cluster-list {
+    min-width: 200px;
+}
+
+.cluster-list h3 {
+    margin: 0 0 8px;
+}
+
+.cluster-list-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    width: 100%;
+    margin: 4px 0;
+    padding: 6px 8px;
+
+    border: 1px solid var(--border);
+    border-radius: 10px;
+
+    background: var(--surface);
+    color: var(--text);
+
+    text-align: left;
+
+    cursor: pointer;
+}
+
+.cluster-list-item:hover {
+    background: var(--surface-alt);
+}
+
+.cluster-list-item strong,
+.cluster-list-item small {
+    display: block;
+}
+
+.cluster-list-item small {
+    color: var(--muted);
+}
+
+.cluster-list-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex: 0 0 28px;
+    height: 28px;
+
+    border-radius: 50%;
+
+    font-size: 14px;
+}

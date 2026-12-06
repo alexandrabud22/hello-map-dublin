@@ -137,3 +137,58 @@ class HeritageRoute(models.Model):
             metric_path = self.path.transform(IRISH_TM_SRID, clone=True)
             self.distance_km = round(metric_path.length / 1000, 2)
         super().save(*args, **kwargs)
+
+# Heritage places from OpenStreetMap (Overpass API), saved in PostGIS so we
+# can search them with spatial queries instead of asking Overpass every time.
+class HeritageSite(models.Model):
+    CATEGORIES = [
+        ("MUSEUM", "Museum"),
+        ("GALLERY", "Gallery"),
+        ("MONUMENT", "Monument"),
+        ("MEMORIAL", "Memorial"),
+        ("CASTLE", "Castle"),
+        ("CHURCH", "Historic church"),
+        ("ARCHAEOLOGY", "Archaeological site"),
+        ("RUINS", "Ruins"),
+        ("BUILDING", "Historic building"),
+        ("OTHER", "Historic place"),
+    ]
+
+    # OpenStreetMap ids are only unique together with the type
+    # (node, way or relation), so both are stored.
+    osm_type = models.CharField(max_length=10)
+    osm_id = models.BigIntegerField()
+
+    name = models.CharField(max_length=200)
+    category = models.CharField(max_length=20, choices=CATEGORIES, default="OTHER")
+
+    # Ways and relations (buildings) are saved as their centre point.
+    location = models.PointField(srid=4326, spatial_index=True)
+
+    website = models.CharField(max_length=300, blank=True)
+    wikipedia = models.CharField(max_length=200, blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["osm_type", "osm_id"], name="unique_osm_element"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["category"], name="heritage_site_category_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_category_display()})"
+
+# Remembers which areas were already downloaded from Overpass, so the same
+# area is not requested again (our cache, checked with ST_Contains).
+class HeritageSiteArea(models.Model):
+    area = models.PolygonField(srid=4326, spatial_index=True)
+    site_count = models.IntegerField(default=0)
+    fetched_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.site_count} sites, fetched {self.fetched_at:%Y-%m-%d %H:%M}"

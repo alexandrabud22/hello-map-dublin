@@ -204,6 +204,8 @@ REST_FRAMEWORK = {
         "user": "300/minute",
         # Login attempts (token endpoint), to slow down password guessing.
         "login": "10/minute",
+        # Heritage places search, which may call the Overpass API.
+        "overpass": "30/minute",
     },
 }
 
@@ -213,6 +215,11 @@ REST_FRAMEWORK = {
 CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ALLOWED_ORIGINS", "")
 CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
+
+# OpenStreetMap Overpass API, used for the "Heritage nearby" places.
+OVERPASS_URL = os.environ.get(
+    "OVERPASS_URL", "https://overpass-api.de/api/interpreter"
+)
 
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
