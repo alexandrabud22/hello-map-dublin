@@ -549,7 +549,8 @@ class PwaTests(TestCase):
         self.assertEqual(response["Content-Type"], "application/javascript")
         self.assertContains(response, "addEventListener(\"fetch\"")
         # The real static file names are written into the file.
-        self.assertContains(response, "/static/js/heritage_map")
+        self.assertContains(response, "/static/js/map/setup")
+        self.assertContains(response, "/static/js/map/pwa")
 
     def test_map_page_links_manifest(self):
         response = self.client.get("/heritage/")

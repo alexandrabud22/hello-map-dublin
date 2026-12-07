@@ -8,12 +8,12 @@
 
 const MIN_STOPS = 2;
 const MAX_STOPS = 6;
-// Same key as heritage_map.js, so both pages share the chosen makers.
+// Same key as static/js/map/shared.js, so both pages share the chosen makers.
 const TRAIL_STORAGE_KEY = "heritage-trail";
 // Same terracotta as the rest of the site.
 const ROUTE_COLOUR = "#a2512e";
 
-// Same craft colours and pins as the map page (heritage_map.js).
+// Same craft colours and pins as the map page (static/js/map/setup.js).
 const CRAFT_STYLES = {
     POTTERY: { color: "#a2512e", icon: "🏺" },
     WEAVING: { color: "#6b7f3a", icon: "🧶" },
@@ -41,7 +41,7 @@ const startHereBtn = document.getElementById("startHereBtn");
 const startFirstBtn = document.getElementById("startFirstBtn");
 const copyLinkBtn = document.getElementById("copyLinkBtn");
 
-// ---------- Small helpers (same as heritage_map.js) ----------
+// ---------- Small helpers (same as static/js/map/shared.js) ----------
 
 function escapeHtml(value) {
     if (value === null || value === undefined) {
@@ -157,7 +157,7 @@ const othersLayer = (
 ).addTo(map);
 
 // Clicking a cluster: zoom in, or list the makers if they are on almost
-// the same spot (same as heritage_map.js).
+// the same spot (same as static/js/map/shared.js).
 othersLayer.on("clusterclick", (event) => {
     const cluster = event.layer;
     const bounds = cluster.getBounds();
@@ -312,7 +312,7 @@ function makerPopup(id, title, details) {
     return box;
 }
 
-// Craft pin (same as craftIcon() in heritage_map.js).
+// Craft pin (same as craftIcon() in static/js/map/setup.js).
 function craftIcon(craftType) {
     const style = CRAFT_STYLES[craftType] || CRAFT_STYLES.OTHER;
     return L.divIcon({
@@ -367,7 +367,7 @@ async function loadArtisans() {
     try {
         const response = await fetch("/api/v1/artisans/?page_size=500");
         const data = await response.json();
-        // Paged answer: the GeoJSON is inside "results" (as in heritage_map.js).
+        // Paged answer: the GeoJSON is inside "results" (as in static/js/map/shared.js).
         allArtisans = data.results?.features || data.features || [];
     } catch (error) {
         allArtisans = []; // offline: only the trail itself is shown

@@ -150,7 +150,7 @@ STATICFILES_DIRS = [
     BASE_DIR / "static",
 ]
 
-# collectstatic adds a fingerprint to each file name (heritage_map.3f9a1c.js),
+# collectstatic adds a fingerprint to each file name (setup.3f9a1c.js),
 # so Nginx can let browsers cache static files for a long time.
 STORAGES = {
     "default": {

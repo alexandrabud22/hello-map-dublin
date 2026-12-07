@@ -10,7 +10,7 @@ directions to it. Registered users can add, edit and delete their own workshops.
 | --- | --- |
 | Live website (Azure, HTTPS) | https://heritageconnect-ab.swedencentral.cloudapp.azure.com/heritage/ |
 | Source code | https://github.com/alexandrabud22/hello-map-dublin (folder `heritageconnect/`) |
-| Android app (Cordova) | `HeritageConnect-debug.apk`, submitted with this assignment; source in [`mobile/`](mobile/README.md) |
+| Android app (Cordova) | `HeritageConnect-v4-debug.apk`, submitted with this assignment; source in [`mobile/`](mobile/README.md) |
 | API documentation | https://heritageconnect-ab.swedencentral.cloudapp.azure.com/api/docs/ |
 
 ## Features
@@ -89,9 +89,49 @@ Workshops are points, cultural regions are polygons and routes are lines. Coordi
 use SRID 4326; route lengths use EPSG:2157 for measurements in metres. The spatial fields
 have GiST indexes, with extra geography indexes for route searches.
 
-The five spatial queries are radius search, nearest workshop, containment, intersection
-and route buffering. The [database schema](docs/database-schema.md) has the field details
-and relationships.
+The five core spatial queries are radius search, nearest workshop, containment,
+intersection and route buffering. Heritage nearby, region statistics, the heritage score
+and the craft trail order add more PostGIS work on top (the full list is in section 5 of
+the [database schema](docs/database-schema.md), with the field details, indexes and
+relationships of all six tables).
+
+## Project structure
+
+```text
+heritageconnect/
+├── compose.yaml, compose.dev.yaml   # local stack (PostGIS, Django, Nginx, pgAdmin)
+├── compose.deploy.yaml              # server stack on Azure (HTTPS, internal network)
+├── Dockerfile, docker/entrypoint.sh # Django image and start-up script
+├── nginx/                           # Nginx config (local and server)
+├── hello_map/                       # Django project: settings, URLs, health check
+├── heritage/                        # Django app
+│   ├── models.py                    # 6 tables (regions, artisans, routes, heritage sites, …)
+│   ├── serializers.py               # GeoJSON serializers and API validation
+│   ├── views.py                     # DRF viewsets and the spatial API actions
+│   ├── analytics.py                 # region statistics (PostGIS subqueries)
+│   ├── trail_planner.py             # shortest walking order for the craft trail
+│   ├── routing.py                   # walking routes from OSRM (cached, with fallback)
+│   ├── overpass.py                  # OpenStreetMap heritage places (Overpass API)
+│   ├── permissions.py, auth_views.py, web_views.py
+│   ├── management/commands/         # sample data, heritage download, query plans
+│   ├── migrations/                  # 0001-0006
+│   └── tests.py                     # 82 tests
+├── templates/                       # map page, craft trail page, login, PWA files
+├── static/
+│   ├── css/heritage_styles.css
+│   └── js/
+│       ├── map/                     # map page code, one file per topic (see below)
+│       └── craft_trail.js           # craft trail page
+├── mobile/                          # Cordova app (Android), see mobile/README.md
+└── docs/                            # database schema, diagrams, screenshots
+```
+
+The map page code in `static/js/map/` is split by topic and loaded in this order by
+`templates/heritage_map.html`: `setup.js` (map, layers, craft pins) → `shared.js`
+(state and helpers) → `artisans.js` (cards, data, searches) → `artisan-form.js`
+(add/edit/delete) → `controls.js` → `routes.js` → `layout.js` → `heritage-nearby.js`
+→ `directions.js` → `list-link.js` → `trail.js` → `insights.js` → `pwa.js` (loaded
+last; it starts the app).
 
 ## Local setup
 

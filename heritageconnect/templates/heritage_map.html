@@ -113,7 +113,7 @@
 
     <div class="nav-user-area">
 
-        <!-- Shown by heritage_map.js when the browser allows installing the app. -->
+        <!-- Shown by static/js/map/pwa.js when the browser allows installing the app. -->
         <button
             id="installAppBtn"
             class="install-app-btn"
@@ -418,7 +418,7 @@
 
                 </label>
 
-                <!-- Filled by heritage_map.js: one colour per craft -->
+                <!-- Filled by static/js/map/setup.js: one colour per craft -->
                 <div class="craft-key" id="craftKey"></div>
 
                 <label class="layer-toggle">
@@ -933,9 +933,22 @@
     src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"
 ></script>
 
-<script
-    src="{% static 'js/heritage_map.js' %}"
-></script>
+<!-- The map page code, split by topic (static/js/map/). The files share
+     one global scope, so the order matters: setup and shared helpers first,
+     pwa.js last (it starts the app with initialiseMap()). -->
+<script src="{% static 'js/map/setup.js' %}"></script>
+<script src="{% static 'js/map/shared.js' %}"></script>
+<script src="{% static 'js/map/artisans.js' %}"></script>
+<script src="{% static 'js/map/artisan-form.js' %}"></script>
+<script src="{% static 'js/map/controls.js' %}"></script>
+<script src="{% static 'js/map/routes.js' %}"></script>
+<script src="{% static 'js/map/layout.js' %}"></script>
+<script src="{% static 'js/map/heritage-nearby.js' %}"></script>
+<script src="{% static 'js/map/directions.js' %}"></script>
+<script src="{% static 'js/map/list-link.js' %}"></script>
+<script src="{% static 'js/map/trail.js' %}"></script>
+<script src="{% static 'js/map/insights.js' %}"></script>
+<script src="{% static 'js/map/pwa.js' %}"></script>
 
 </body>
 

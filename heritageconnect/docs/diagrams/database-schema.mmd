@@ -1,24 +1,53 @@
 erDiagram
     USER ||--o{ ARTISAN : owns
-    REGION ||--o{ ARTISAN : contains
+    REGION |o--o{ ARTISAN : contains
+    USER ||--o{ SAVED_TRAIL : saves
+    SAVED_TRAIL }o--o{ ARTISAN : "visits (2-6)"
 
     USER {
-        int id
+        int id PK
         string username
+        bool is_staff
     }
     REGION {
-        int id
+        bigint id PK
         string name
-        polygon boundary
+        string region_type
+        multipolygon boundary "GiST"
     }
     ARTISAN {
-        int id
+        bigint id PK
+        int owner_id FK
+        bigint region_id FK
         string name
         string craft_type
-        point location
+        point location "GiST"
     }
     ROUTE {
-        int id
+        bigint id PK
         string name
-        line path
+        string route_type
+        linestring path "GiST"
+        decimal distance_km
+    }
+    HERITAGE_SITE {
+        bigint id PK
+        string osm_type "unique with osm_id"
+        bigint osm_id
+        string name
+        string category
+        point location "GiST"
+    }
+    HERITAGE_SITE_AREA {
+        bigint id PK
+        polygon area "GiST"
+        int site_count
+        datetime fetched_at
+    }
+    SAVED_TRAIL {
+        bigint id PK
+        int owner_id FK
+        string name
+        point start "optional"
+        datetime created_at
     }
