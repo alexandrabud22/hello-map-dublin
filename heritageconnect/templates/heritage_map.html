@@ -101,6 +101,10 @@
             Insights
         </a>
 
+        <a href="{% url 'craft-trail' %}">
+            Craft Trail
+        </a>
+
         <a href="#aboutSection">
             About
         </a>
@@ -497,6 +501,11 @@
                         aria-live="polite"
                     ></p>
 
+                    <p class="fictional-note">
+                        The makers are fictional examples on real Dublin streets
+                        (<a href="#aboutSection">about the data</a>).
+                    </p>
+
                 </div>
 
                 <span class="recommended-label">
@@ -509,7 +518,7 @@
             <div id="trailBar" class="trail-bar" hidden>
 
                 <div class="trail-bar-head">
-                    <strong>🧭 Craft trail</strong>
+                    <strong>Craft trail</strong>
                     <span id="trailCount"></span>
                 </div>
 
@@ -517,14 +526,12 @@
 
                 <div class="trail-actions">
                     <button id="planTrailBtn" type="button" class="trail-plan-btn">
-                        Plan walking trail
+                        Plan my trail →
                     </button>
                     <button id="clearTrailBtn" type="button" class="trail-clear-btn">
                         Clear trail
                     </button>
                 </div>
-
-                <div id="trailResult" class="trail-result" aria-live="polite"></div>
 
             </div>
 

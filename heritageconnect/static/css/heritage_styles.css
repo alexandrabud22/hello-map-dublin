@@ -2817,7 +2817,8 @@ textarea:focus-visible {
 /* "Show in list" and "+ Add to trail" side by side in the popup. */
 .popup-links {
     display: flex;
-    flex-wrap: wrap;
+    /* Always one row, whatever the length of the maker's name. */
+    flex-wrap: nowrap;
     align-items: center;
     gap: 6px;
     margin: 2px 0 4px;
@@ -2878,4 +2879,252 @@ textarea:focus-visible {
 /* Card footer: region, trail button and Edit/Delete wrap on small cards. */
 .result-footer {
     flex-wrap: wrap;
+}
+
+/* ---------- Popup buttons: always side by side ---------- */
+.popup-links .popup-card-link,
+.popup-links .popup-trail-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    text-align: center;
+}
+
+/* Popup at least as wide as the two buttons, so they never wrap. */
+.artisan-popup {
+    min-width: 226px;
+}
+
+@media (max-width: 820px) {
+    .artisan-popup {
+        min-width: 200px;
+    }
+
+    /* Same pill shape and height for both buttons on phones too. */
+    .popup-links .popup-card-link,
+    .popup-links .popup-trail-btn {
+        min-height: 36px;
+        margin: 0;
+        padding: 4px 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 12px;
+        text-decoration: none;
+    }
+}
+
+/* ---------- Fictional data note (artisan list) ---------- */
+.fictional-note {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.fictional-note a {
+    color: var(--accent-dark);
+}
+
+/* ---------- Craft Trail page (same look as the map page) ---------- */
+.trail-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 20px;
+    margin-bottom: 16px;
+}
+
+.trail-total {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.trail-total strong {
+    color: var(--text);
+    font-size: 16px;
+}
+
+.trail-total span,
+.trail-total-note {
+    display: block;
+    font-size: 12px;
+}
+
+.trail-actions-row {
+    flex-wrap: wrap;
+}
+
+/* The "Add or change makers" link looks like the Search Nearby button. */
+.trail-link-btn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.trail-link-btn:hover,
+.trail-link-btn:focus {
+    color: #ffffff;
+}
+
+#trailMap {
+    width: 100%;
+    height: clamp(380px, 60svh, 650px);
+}
+
+.trail-stop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+.trail-stop-card .result-footer span {
+    color: var(--accent-dark);
+    font-weight: 600;
+}
+
+.trail-stop-card:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Stop number on the craft pin (top-right of the pin). */
+.trail-stop-pin {
+    position: relative;
+}
+
+.trail-stop-number {
+    position: absolute;
+    top: -12px;
+    right: -12px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+
+    background: var(--text);
+    color: #ffffff;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.trail-note {
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+@media (max-width: 820px) {
+    .trail-toolbar {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+/* ---------- My trails (saved trails on the trail page) ---------- */
+.my-trails {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+}
+
+.save-trail-form {
+    display: flex;
+    gap: 8px;
+    max-width: 640px;
+    margin-bottom: 6px;
+}
+
+.save-trail-form .form-control {
+    height: 44px;
+    border-color: var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    font-size: 13px;
+}
+
+.save-trail-form .primary-action {
+    flex-shrink: 0;
+}
+
+.save-trail-message {
+    min-height: 18px;
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.save-trail-message a {
+    color: var(--accent-dark);
+    font-weight: 600;
+}
+
+@media (max-width: 520px) {
+    .save-trail-form {
+        flex-direction: column;
+    }
+}
+
+/* ---------- Trail map: other makers ---------- */
+/* "Show other makers" switch, styled like the map page's "Map layers" box. */
+.trail-others-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    margin: 0;
+    padding: 8px 12px;
+
+    border: 1px solid var(--border);
+    border-radius: 10px;
+
+    background: var(--surface);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.trail-others-control input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+
+.trail-maker-popup {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 180px;
+}
+
+.trail-maker-popup strong {
+    font-family: Georgia, serif;
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.trail-maker-popup span {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.trail-maker-popup button {
+    align-self: flex-start;
+    margin-top: 4px;
+}
+
+.trail-maker-popup button:disabled {
+    opacity: 0.6;
+    cursor: default;
 }

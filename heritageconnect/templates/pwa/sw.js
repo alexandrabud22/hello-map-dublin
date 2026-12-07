@@ -17,9 +17,11 @@ const MAX_TILE_ITEMS = 300;
 // Our own files, saved when the service worker is installed.
 const APP_FILES = [
     "/heritage/",
+    "/heritage/trail/",
     "/manifest.webmanifest",
     "{% static 'css/heritage_styles.css' %}",
     "{% static 'js/heritage_map.js' %}",
+    "{% static 'js/craft_trail.js' %}",
     "{% static 'images/icons/icon-192.png' %}",
     "{% static 'images/icons/icon-512.png' %}",
 ];
@@ -99,7 +101,7 @@ self.addEventListener("fetch", (event) => {
     if (request.mode === "navigate") {
         event.respondWith(
             networkFirst(request, PAGE_CACHE)
-                .catch(() => caches.match("/heritage/"))
+                .catch(() => offlinePage(request))
         );
         return;
     }
@@ -142,6 +144,18 @@ self.addEventListener("fetch", (event) => {
 });
 
 // Try the network first and save a copy. If that fails, use the copy.
+// Offline page: the trail page works with any ?stops= (its script reads
+// the link), so a saved copy of /heritage/trail/ is used for all of them.
+async function offlinePage(request) {
+    if (new URL(request.url).pathname === "/heritage/trail/") {
+        const trailPage = await caches.match("/heritage/trail/");
+        if (trailPage) {
+            return trailPage;
+        }
+    }
+    return caches.match("/heritage/");
+}
+
 async function networkFirst(request, cacheName, maxItems) {
     const cache = await caches.open(cacheName);
 

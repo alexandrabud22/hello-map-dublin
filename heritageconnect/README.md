@@ -23,8 +23,11 @@ directions to it. Registered users can add, edit and delete their own workshops.
 - Progressive Web App: installable, and the map opens offline with the last saved data.
 - **Heritage nearby:** museums, galleries, monuments and historic sites from OpenStreetMap
   (Overpass API), saved in PostGIS and searched with `ST_DWithin` around any workshop.
-- **Craft trail planner:** pick 2–6 makers and get one walking route that visits them all,
-  in a sensible order (nearest maker next, found by PostGIS), with the time for each stop.
+- **Craft trail planner:** pick 2–6 makers and get one walking route that visits them all
+  in the shortest order (every order is tried, with distances from PostGIS), shown on its own
+  page (`/heritage/trail/?stops=…`) with the time for each stop.
+- **My trails:** logged-in users can save trails and open or delete them later
+  (`SavedTrail` model, owner-only API).
 - **Walking directions** to a workshop (OSRM routing through the Django API, cached, with a
   straight-line fallback measured by PostGIS).
 - **Region insights:** area, artisans per km², heritage sites and route length for every
@@ -215,11 +218,14 @@ The same owner/staff permissions apply to token requests. CORS is enabled only f
 | --- | --- |
 | `GET /api/v1/artisans/{id}/directions/?lat=&lng=` | Walking route (GeoJSON LineString) with `distance_m` and `duration_min` |
 | `GET /api/v1/regions/stats/` | Area (km²), artisans, artisans per km², heritage sites, route km and main craft per region |
-| `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in order, with each leg's distance and time |
+| `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in the shortest order, with each leg's distance and time |
+| `GET/POST /api/v1/trails/`, `DELETE /api/v1/trails/{id}/` | "My trails": the logged-in user's saved trails (login needed; users only see their own) |
 
-The craft trail starts at the chosen map point (or the first maker) and always walks to the
-nearest maker not visited yet: PostGIS sorts the remaining makers with `ST_Distance` at every
-step. OSRM then draws one walking route through all the stops in that order. Like directions,
+For the craft trail, PostGIS measures the distance between every pair of stops
+(`ST_Distance`), then `heritage/trail_planner.py` tries every order of the makers (at most
+6! = 720) and keeps the shortest walk, from the chosen start point or from whichever maker
+gives the shortest trail. This is a very small travelling-salesman problem, so trying every
+order is fast. OSRM then draws one walking route through all the stops in that order. Like directions,
 it is cached and falls back to straight lines measured by PostGIS if OSRM is down.
 
 Directions come from the OSRM "foot" server (`heritage/routing.py`). Each answer is kept in
@@ -266,8 +272,8 @@ map stays clean. In the mobile app: the details card and **🏛 Heritage sites n
 docker compose exec web python manage.py test heritage -v 2
 ```
 
-The 74 tests check location searches, permissions, incorrect inputs, invalid geometry,
-route lengths, token login, the PWA files, Heritage nearby, walking directions, the craft trail and
+The 82 tests check location searches, permissions, incorrect inputs, invalid geometry,
+route lengths, token login, the PWA files, Heritage nearby, walking directions, the craft trail (shortest order, saved trails) and
 region statistics, using a separate temporary database. Overpass and OSRM are replaced by fake
 answers in the tests, so they never need the internet. Screenshots include
 [accessibility results](docs/screenshots/A30-lighthouse-accessibility.png),
@@ -317,7 +323,7 @@ dataset is small, so large-scale performance has not been tested.
 | --- | --- |
 | **Functionality** | Live site (HTTPS) and APK; CRUD with permissions; 5 spatial searches; Heritage nearby, directions, region insights; PWA offline ([A33](docs/screenshots/A33-pwa-offline.png), [A34](docs/screenshots/A34-pwa-azure-offline.png)); Cordova app ([mobile/README.md](mobile/README.md)) |
 | **Elegance** | RESTful DRF viewsets and actions (`heritage/views.py`); external services behind our own API (`overpass.py`, `routing.py`); Docker stack with health checks, internal network and HTTPS ([A31](docs/screenshots/A31-https-hsts-redirect.png), [A32](docs/screenshots/A32-azure-live-https.png)); GiST indexes ([A29](docs/screenshots/A29-spatial-index-query-plans.png)) |
-| **Innovation** | Craft trail planner (PostGIS ordering + OSRM multi-stop route); OpenStreetMap heritage data stored in PostGIS; geofencing alerts in the app (`mobile/.../js/geofence.js`); walking directions with fallback; region analytics with a shaded map; offline search on the phone |
+| **Innovation** | Craft trail planner (PostGIS distances + shortest order + OSRM multi-stop route) with saved "My trails"; OpenStreetMap heritage data stored in PostGIS; geofencing alerts in the app (`mobile/.../js/geofence.js`); walking directions with fallback; region analytics with a shaded map; offline search on the phone |
 | **Readability** | Commented code; this README, [mobile README](mobile/README.md), [database schema](docs/database-schema.md), Swagger docs ([A25](docs/screenshots/A25-swagger-api-docs.png)) |
 | **Language features** | `ST_DWithin`, `ST_Distance`, `ST_Buffer`, `ST_Contains`, `ST_Within`, `ST_Intersection`, `ST_Area`, `ST_Transform` through GeoDjango; subqueries instead of loops (`analytics.py`); `async`/`await` + `fetch` in all the JavaScript; tests with mocks (`heritage/tests.py`) |
 

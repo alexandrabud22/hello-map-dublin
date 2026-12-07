@@ -7,6 +7,7 @@ from .models import (
     HeritageRoute,
     HeritageSite,
     HeritageSiteArea,
+    SavedTrail,
 )
 
 # GISModelAdmin gives staff a map for editing the spatial fields.
@@ -89,3 +90,9 @@ class HeritageSiteAreaAdmin(GISModelAdmin):
         "site_count",
         "fetched_at",
     )
+
+
+@admin.register(SavedTrail)
+class SavedTrailAdmin(GISModelAdmin):
+    list_display = ("name", "owner", "created_at")
+    search_fields = ("name", "owner__username")

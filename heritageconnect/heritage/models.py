@@ -192,3 +192,26 @@ class HeritageSiteArea(models.Model):
 
     def __str__(self):
         return f"{self.site_count} sites, fetched {self.fetched_at:%Y-%m-%d %H:%M}"
+
+
+# A craft trail saved by a logged-in user ("My trails" on the trail page).
+# Only the makers and the optional start point are saved: the walking order
+# and the route are worked out again when the trail is opened, so they use
+# the current positions of the workshops.
+class SavedTrail(models.Model):
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="saved_trails",
+    )
+    name = models.CharField(max_length=100)
+    # If a workshop is deleted it simply leaves the trail.
+    artisans = models.ManyToManyField(ArtisanLocation, related_name="saved_trails")
+    start = models.PointField(srid=4326, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} ({self.owner.username})"

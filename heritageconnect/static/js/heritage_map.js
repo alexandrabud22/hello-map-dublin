@@ -232,7 +232,28 @@ let artisanMarkers = [];
 let activeArtisanId = null;
 
 // Makers chosen for the craft trail (artisan ids, in the order picked).
-let trailIds = [];
+// Saved in localStorage so they survive a refresh, and shared with the
+// Craft Trail page (static/js/craft_trail.js uses the same key).
+const TRAIL_STORAGE_KEY = "heritage-trail";
+
+function loadSavedTrail() {
+    try {
+        const ids = JSON.parse(localStorage.getItem(TRAIL_STORAGE_KEY) || "[]");
+        return Array.isArray(ids) ? ids.map(Number).filter(Number.isInteger) : [];
+    } catch (error) {
+        return []; // private mode or broken value: start empty
+    }
+}
+
+function saveTrail() {
+    try {
+        localStorage.setItem(TRAIL_STORAGE_KEY, JSON.stringify(trailIds));
+    } catch (error) {
+        // Not important: the trail just will not survive a refresh.
+    }
+}
+
+let trailIds = loadSavedTrail();
 
 let selectedLocation = null;
 let selectedLocationMarker = null;
@@ -470,6 +491,7 @@ function artisanPopupOptions() {
 // and the directions result.
 function artisanPopupElement(feature) {
     const box = document.createElement("div");
+    box.className = "artisan-popup"; // used to centre artisan popups
     box.innerHTML = createArtisanPopup(feature);
     return box;
 }
@@ -830,6 +852,11 @@ async function loadArtisans() {
         setStatus(
             `${artisanData.length} artisans loaded`
         );
+
+        // Saved trail: forget makers that no longer exist, then show it.
+        trailIds = trailIds.filter((id) => artisanById(id));
+        saveTrail();
+        renderTrailBar();
 
         // The region numbers change when workshops are added or removed.
         loadRegionStats();
@@ -3073,7 +3100,7 @@ function heritagePopupSection(feature) {
 
             <button type="button" class="popup-directions-btn"
                     data-artisan-id="${escapeHtml(feature.id)}">
-                🚶 Walking directions
+                Walking directions
             </button>
             <p class="popup-directions-result"></p>
         </div>
@@ -3306,10 +3333,10 @@ async function showDirections(box, popup) {
         }).bindTooltip("Start").addTo(directionsLayer);
 
         const summary = route.straight_line
-            ? `🚶 About <strong>${formatMetres(route.distance_m)}</strong> · ` +
+            ? `About <strong>${formatMetres(route.distance_m)}</strong> · ` +
               `<strong>${formatMinutes(route.duration_min)}</strong> walk ` +
               `<span>(route service busy: straight line)</span>`
-            : `🚶 <strong>${formatMetres(route.distance_m)}</strong> · ` +
+            : `<strong>${formatMetres(route.distance_m)}</strong> · ` +
               `<strong>${formatMinutes(route.duration_min)}</strong> walk`;
         result.innerHTML = summary;
 
@@ -3411,10 +3438,41 @@ function showCardInList(id) {
     card.focus({ preventScroll: true });
 }
 
+// Moves the map so the artisan popup and its pin sit in the middle of the
+// map. Leaflet's own autoPan only moves the map until the popup fits.
+function centrePopup(popup) {
+    const element = popup.getElement();
+    if (!element) {
+        return;
+    }
+    const mapBox = map.getContainer().getBoundingClientRect();
+    const popupTop = element.getBoundingClientRect().top - mapBox.top;
+    const pinY = map.latLngToContainerPoint(popup.getLatLng()).y;
+
+    // Height of "popup + pin" together, from the popup top to the pin tip.
+    const total = pinY - popupTop;
+    const half = map.getSize().y / 2;
+
+    // Normally the pin tip goes half of that below the centre. If the
+    // popup is very tall, keep its top 10px inside the map and the pin
+    // at least 30px above the bottom.
+    let shift = total / 2;
+    shift = Math.max(shift, total - half + 10);
+    shift = Math.min(shift, half - 30);
+
+    const pinPoint = map.project(popup.getLatLng());
+    map.panTo(map.unproject(pinPoint.subtract([0, shift])), { animate: true });
+}
+
 map.on("popupopen", (event) => {
     // Clicks on buttons inside a popup must not also count as a click on
     // the map (that chose a new search point and closed the popup).
     L.DomEvent.disableClickPropagation(event.popup.getElement());
+
+    if (event.popup.getElement()?.querySelector(".artisan-popup")) {
+        // Wait one frame so the popup has its final size.
+        requestAnimationFrame(() => centrePopup(event.popup));
+    }
 
     const button =
         event.popup.getElement()?.querySelector(".popup-card-link");
@@ -3470,8 +3528,7 @@ function toggleTrailStop(id) {
         trailIds.push(id);
     }
 
-    // A changed list means the old route is out of date.
-    document.getElementById("trailResult").innerHTML = "";
+    saveTrail();
     renderTrailBar();
 }
 
@@ -3527,118 +3584,22 @@ document.getElementById("trailChips")?.addEventListener("click", (event) => {
 
 document.getElementById("clearTrailBtn")?.addEventListener("click", () => {
     trailIds = [];
-    document.getElementById("trailResult").innerHTML = "";
-    clearHeritageSites(); // also clears the drawn route
+    saveTrail();
     renderTrailBar();
-    setStatus(`${artisanData.length} artisans loaded`);
 });
 
-// Numbered blue badge for each stop, drawn beside the maker's pin (up and
-// to the right of its tip), so it is not mistaken for a brown cluster.
-function trailStopIcon(number) {
-    return L.divIcon({
-        className: "trail-stop-marker",
-        html: `<span>${number}</span>`,
-        iconSize: [24, 24],
-        iconAnchor: [-6, 44],
-    });
-}
-
-async function planTrail() {
-    const result = document.getElementById("trailResult");
-    result.textContent = "Planning the walking trail…";
-
-    const params = new URLSearchParams({ ids: trailIds.join(",") });
-    // Start from the point chosen on the map, if there is one.
+// "Plan my trail →" opens the Craft Trail page, which draws the route on
+// its own calm map (this map already has clusters, routes and regions).
+// The makers go in the link, plus the point chosen on the map as start.
+function planTrail() {
+    const query = new URLSearchParams({ stops: trailIds.join(",") });
     if (selectedLocation) {
-        params.set("lat", selectedLocation.lat);
-        params.set("lng", selectedLocation.lng);
-    }
-
-    try {
-        const response = await fetch(`/api/v1/artisans/trail/?${params}`);
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(
-                data.error?.details?.ids?.[0] ||
-                data.error?.message ||
-                "Unable to plan the trail."
-            );
-        }
-
-        const trail = data.properties;
-
-        // Draw the route (white outline under a coloured line) and a
-        // numbered marker for every stop.
-        map.closePopup();
-        clearHeritageSites();
-        L.geoJSON(data, { style: { color: "#ffffff", weight: 8, opacity: 0.9 } })
-            .addTo(directionsLayer);
-        // Blue like the walking directions, so it is not mistaken for the
-        // brown heritage routes.
-        const line = L.geoJSON(data, {
-            style: {
-                color: "#2f6f8f",
-                weight: 5,
-                dashArray: trail.straight_line ? "6 8" : null,
-            },
-        }).addTo(directionsLayer);
-
-        trail.stops.forEach((stop) => {
-            L.marker([stop.lat, stop.lng], {
-                icon: trailStopIcon(stop.order),
-                zIndexOffset: 2000,
-                keyboard: false,
-            })
-                .bindTooltip(`${stop.order}. ${escapeHtml(stop.name)}`)
-                .addTo(directionsLayer);
-        });
-
-        if (selectedLocation) {
-            L.circleMarker([trail.start.lat, trail.start.lng], {
-                radius: 7,
-                color: "#ffffff",
-                weight: 3,
-                fillColor: "#2f6f8f",
-                fillOpacity: 1,
-            }).bindTooltip("Start").addTo(directionsLayer);
-        }
-
-        map.fitBounds(line.getBounds(), { padding: [60, 60], maxZoom: 17 });
-        showClearButton("✕ Clear trail");
-
-        // The order and each leg, under the chips.
-        result.innerHTML = `
-            <p class="trail-total">
-                <strong>${formatMetres(trail.distance_m)}</strong> ·
-                <strong>${formatMinutes(trail.duration_min)}</strong> walk,
-                ${trail.stops.length} makers
-                ${trail.straight_line ? "<span>(route service busy: straight lines)</span>" : ""}
-            </p>
-            <ol class="trail-stops">
-                ${trail.stops.map((stop) => `
-                    <li>
-                        <strong>${escapeHtml(stop.name)}</strong>
-                        <span>
-                            ${escapeHtml(stop.craft_type_display)}
-                            ${stop.leg_distance_m
-                                ? `· ${formatMetres(stop.leg_distance_m)}, ${formatMinutes(stop.leg_duration_min)} walk`
-                                : "· start here"}
-                        </span>
-                    </li>
-                `).join("")}
-            </ol>
-        `;
-
-        setStatus(
-            `Craft trail: ${formatMetres(trail.distance_m)}, ${formatMinutes(trail.duration_min)} ` +
-            `(© OpenStreetMap contributors, OSRM).`
+        query.set(
+            "start",
+            `${selectedLocation.lat.toFixed(5)},${selectedLocation.lng.toFixed(5)}`
         );
-        document.getElementById("explore").scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch (error) {
-        result.textContent = error.message;
     }
+    window.location.href = `/heritage/trail/?${query}`;
 }
 
 document.getElementById("planTrailBtn")?.addEventListener("click", planTrail);

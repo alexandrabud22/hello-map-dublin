@@ -1,10 +1,16 @@
 import re
 
-from django.contrib.gis.geos import MultiPolygon
+from django.contrib.gis.geos import MultiPolygon, Point
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
-from .models import ArtisanLocation, CulturalRegion, HeritageRoute, HeritageSite
+from .models import (
+    ArtisanLocation,
+    CulturalRegion,
+    HeritageRoute,
+    HeritageSite,
+    SavedTrail,
+)
 
 # Limit workshop coordinates to a box around Ireland.
 IRELAND_BOUNDS = {
@@ -234,3 +240,59 @@ class HeritageSiteSerializer(GeoFeatureModelSerializer):
     def get_osm_url(self, obj) -> str:
         # Link back to the place on openstreetmap.org (credit to OSM).
         return f"https://www.openstreetmap.org/{obj.osm_type}/{obj.osm_id}"
+
+
+# A saved craft trail. The client sends the maker ids and, if the trail has
+# one, the start point as start_lat / start_lng.
+class SavedTrailSerializer(serializers.ModelSerializer):
+    artisans = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=ArtisanLocation.objects.all(),
+    )
+    start_lat = serializers.FloatField(
+        required=False, allow_null=True, write_only=True, min_value=-90, max_value=90
+    )
+    start_lng = serializers.FloatField(
+        required=False, allow_null=True, write_only=True, min_value=-180, max_value=180
+    )
+    # [lat, lng] of the start point, or null.
+    start_point = serializers.SerializerMethodField()
+    stop_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SavedTrail
+        fields = [
+            "id",
+            "name",
+            "artisans",
+            "stop_names",
+            "start_lat",
+            "start_lng",
+            "start_point",
+            "created_at",
+        ]
+        read_only_fields = ["created_at"]
+
+    def get_start_point(self, obj) -> list[float] | None:
+        return [obj.start.y, obj.start.x] if obj.start else None
+
+    def get_stop_names(self, obj) -> list[str]:
+        return [artisan.name for artisan in obj.artisans.all()]
+
+    def validate_name(self, value):
+        return validate_not_blank(value, "Name")
+
+    def validate_artisans(self, value):
+        # Same limits as the trail planner (MAX_TRAIL_STOPS in views.py).
+        if not 2 <= len(value) <= 6:
+            raise serializers.ValidationError("A trail needs between 2 and 6 makers.")
+        return value
+
+    def validate(self, data):
+        lat = data.pop("start_lat", None)
+        lng = data.pop("start_lng", None)
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError("Send both start_lat and start_lng, or neither.")
+        if lat is not None:
+            data["start"] = Point(lng, lat, srid=4326)
+        return data

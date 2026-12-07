@@ -18,6 +18,7 @@ from .models import (
     HeritageRoute,
     HeritageSite,
     HeritageSiteArea,
+    SavedTrail,
 )
 from .overpass import parse_elements
 
@@ -457,6 +458,17 @@ class PageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "leaflet")
         self.assertContains(response, 'id="map"')
+
+    def test_craft_trail_page_loads(self):
+        # The stops are read from the link by craft_trail.js.
+        response = self.client.get("/heritage/trail/?stops=1,2,3")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="trailMap"')
+        self.assertContains(response, "/static/js/craft_trail")
+
+    def test_map_page_links_to_craft_trail(self):
+        response = self.client.get("/heritage/")
+        self.assertContains(response, 'href="/heritage/trail/"')
 
 # Token login used by the mobile (Cordova) app.
 class TokenLoginTests(HeritageTestData):
@@ -948,13 +960,27 @@ class CraftTrailTests(HeritageTestData):
         stops = response.data["properties"]["stops"]
         self.assertEqual([s["name"] for s in stops], ["Stop A", "Stop B", "Stop C"])
         self.assertEqual([s["order"] for s in stops], [1, 2, 3])
+        # The trail page shows the maker and address on each stop card.
+        self.assertEqual(stops[0]["artisan_name"], "A")
+        self.assertEqual(stops[0]["address"], "x")
         self.assertEqual(response.data["properties"]["distance_m"], 930)
         self.assertFalse(response.data["properties"]["straight_line"])
         # OSRM gets the start point and then the stops in that order.
         url = get.call_args[0][0]
         self.assertIn("-6.27000,53.34500;-6.26800,53.34500;-6.26200,53.34500;-6.25600,53.34500", url)
 
-    def test_without_start_point_starts_at_first_maker(self, get):
+    def test_without_start_point_picks_shortest_order(self, get):
+        get.return_value = fake_trail_response([400, 400])
+
+        # Picked B first. The old rule (start at the first maker picked,
+        # then nearest next) walked B -> A -> C = 1200 m. The best order
+        # keeps B in the middle: A -> B -> C = 800 m.
+        response = self.client.get(self.url([self.b.id, self.a.id, self.c.id], start=False))
+
+        stops = response.data["properties"]["stops"]
+        self.assertEqual([s["name"] for s in stops], ["Stop A", "Stop B", "Stop C"])
+
+    def test_without_start_point_starts_at_an_end_of_the_line(self, get):
         get.return_value = fake_trail_response([400, 400])
 
         response = self.client.get(self.url([self.c.id, self.a.id, self.b.id], start=False))
@@ -984,3 +1010,54 @@ class CraftTrailTests(HeritageTestData):
     def test_unknown_maker_returns_404(self, get):
         self.assertEqual(self.client.get(self.url([self.a.id, 999999])).status_code, 404)
 
+
+
+# "My trails": saved craft trails for logged-in users.
+class SavedTrailTests(HeritageTestData):
+
+    def new_trail(self, **extra):
+        data = {"name": "Saturday walk", "artisans": [self.near.id, self.liberties.id]}
+        data.update(extra)
+        return self.client.post("/api/v1/trails/", data, format="json")
+
+    def test_must_be_logged_in(self):
+        self.assertIn(self.client.get("/api/v1/trails/").status_code, (401, 403))
+        self.assertIn(self.new_trail().status_code, (401, 403))
+
+    def test_save_and_list_own_trail(self):
+        self.client.force_authenticate(self.owner)
+
+        response = self.new_trail(start_lat=53.3438, start_lng=-6.2675)
+
+        self.assertEqual(response.status_code, 201, response.data)
+        trail = SavedTrail.objects.get()
+        self.assertEqual(trail.owner, self.owner)
+        self.assertAlmostEqual(trail.start.y, 53.3438)
+
+        listed = self.client.get("/api/v1/trails/").data["results"]
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["start_point"], [53.3438, -6.2675])
+        self.assertEqual(len(listed[0]["stop_names"]), 2)
+
+    def test_users_only_see_their_own_trails(self):
+        self.client.force_authenticate(self.owner)
+        trail_id = self.new_trail().data["id"]
+
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get("/api/v1/trails/").data["count"], 0)
+        self.assertEqual(self.client.delete(f"/api/v1/trails/{trail_id}/").status_code, 404)
+        self.assertTrue(SavedTrail.objects.filter(id=trail_id).exists())
+
+    def test_owner_can_delete(self):
+        self.client.force_authenticate(self.owner)
+        trail_id = self.new_trail().data["id"]
+
+        self.assertEqual(self.client.delete(f"/api/v1/trails/{trail_id}/").status_code, 204)
+        self.assertFalse(SavedTrail.objects.exists())
+
+    def test_needs_two_to_six_makers_and_a_name(self):
+        self.client.force_authenticate(self.owner)
+
+        self.assertEqual(self.new_trail(artisans=[self.near.id]).status_code, 400)
+        self.assertEqual(self.new_trail(name="   ").status_code, 400)
+        self.assertEqual(self.new_trail(start_lat=53.34).status_code, 400)

@@ -27,6 +27,14 @@ urlpatterns = [
         name="heritage-map",
     ),
 
+    # Craft trail page. The chosen makers are in the link
+    # (/heritage/trail/?stops=3,7,12), so a refresh keeps the trail.
+    path(
+        "heritage/trail/",
+        TemplateView.as_view(template_name="craft_trail.html"),
+        name="craft-trail",
+    ),
+
     path("api/v1/", include("heritage.urls")),
 
     # PWA files. They are Django templates (not static files) so they are

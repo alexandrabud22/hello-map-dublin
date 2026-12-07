@@ -26,7 +26,7 @@ from rest_framework.throttling import (
 from rest_framework_gis.filters import InBBoxFilter
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
 from .models import (
@@ -35,6 +35,7 @@ from .models import (
     CulturalRegion,
     HeritageRoute,
     HeritageSite,
+    SavedTrail,
 )
 from .analytics import (
     heritage_sites_near_artisan,
@@ -49,11 +50,13 @@ from .routing import (
     walking_route_via,
 )
 from .permissions import IsOwnerOrReadOnly, IsStaffOrReadOnly
+from .trail_planner import best_order, distance_table
 from .serializers import (
     ArtisanLocationSerializer,
     CulturalRegionSerializer,
     HeritageRouteSerializer,
     HeritageSiteSerializer,
+    SavedTrailSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -359,8 +362,9 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
     )
     # GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=
     # Craft trail: one walking route that visits several makers.
-    # 1. PostGIS puts the makers in order: from the start, always walk to the
-    #    nearest maker not visited yet (ORDER BY ST_Distance).
+    # 1. PostGIS measures the distance between every pair of stops
+    #    (ST_Distance), and trail_planner.py tries every order of the
+    #    makers (at most 720) to find the shortest walk.
     # 2. OSRM draws one walking route through all of them, in that order.
     def trail(self, request):
 
@@ -384,39 +388,33 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         has_start_point = bool(
             request.query_params.get("lat") or request.query_params.get("lng")
         )
+        makers = list(ArtisanLocation.objects.filter(id__in=ids))
+        # Keep the order the user picked (used when two orders are equally short).
+        makers.sort(key=lambda maker: ids.index(maker.id))
+
+        points = [maker.location for maker in makers]
         if has_start_point:
             lat, lng, start = get_point_from_params(request.query_params)
-            stops = []
-            remaining = ids
-        else:
-            # No start point: start at the first maker chosen.
-            first = ArtisanLocation.objects.get(id=ids[0])
-            start = first.location
-            lat, lng = start.y, start.x
-            stops = [first]
-            remaining = ids[1:]
+            points = [start] + points
 
-        # --- Nearest maker next, measured by PostGIS ---
-        current = start
-        straight_legs = []
-        remaining = list(remaining)
+        # --- Best walking order: PostGIS distances, then try every order ---
+        table = distance_table(points, makers)
+        order = best_order(table, has_start_point)
 
-        while remaining:
-            nearest = (
-                ArtisanLocation.objects
-                .filter(id__in=remaining)
-                .annotate(distance=Distance("location", current))
-                .order_by("distance")
-                .first()
-            )
-            if nearest.distance.km > MAX_WALK_KM:
+        offset = 1 if has_start_point else 0
+        stops = [makers[index - offset] for index in order]
+        if not has_start_point:
+            lat, lng = stops[0].location.y, stops[0].location.x
+
+        # Straight-line length of each leg (used if OSRM is down).
+        path = ([0] if has_start_point else []) + order
+        straight_legs = [table[a][b] for a, b in zip(path, path[1:])]
+        for stop, metres in zip(stops[1:] if not has_start_point else stops,
+                                straight_legs):
+            if metres > MAX_WALK_KM * 1000:
                 raise ValidationError(
-                    {"ids": f"{nearest.name} is more than {MAX_WALK_KM} km from the last stop."}
+                    {"ids": f"{stop.name} is more than {MAX_WALK_KM} km from the last stop."}
                 )
-            stops.append(nearest)
-            straight_legs.append(nearest.distance.m)
-            remaining.remove(nearest.id)
-            current = nearest.location
 
         # The points the walk goes through, as (lat, lng).
         points = [(lat, lng)] if has_start_point else []
@@ -454,6 +452,9 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
                 "order": number,
                 "id": stop.id,
                 "name": stop.name,
+                "artisan_name": stop.artisan_name,
+                "address": stop.address,
+                "opening_hours": stop.opening_hours,
                 "craft_type": stop.craft_type,
                 "craft_type_display": stop.get_craft_type_display(),
                 "lat": stop.location.y,
@@ -757,3 +758,23 @@ class HeritageSiteViewSet(viewsets.ReadOnlyModelViewSet):
                 },
             )
         )
+
+
+# /api/v1/trails/ - the logged-in user's saved craft trails ("My trails").
+# Only logged-in users can use it, and each user only sees and changes
+# their own trails (other people's trails give 404, as if they did not exist).
+class SavedTrailViewSet(viewsets.ModelViewSet):
+    serializer_class = SavedTrailSerializer
+    permission_classes = [IsAuthenticated]
+    # No search or ordering options needed here.
+    filter_backends = []
+
+    def get_queryset(self):
+        return (
+            SavedTrail.objects
+            .filter(owner=self.request.user)
+            .prefetch_related("artisans")
+        )
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user)

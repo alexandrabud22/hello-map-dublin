@@ -1,0 +1,183 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link
+        rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23a2512e'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E"
+    >
+
+    <title>Craft trail · HeritageConnect</title>
+    <meta name="description" content="A walking trail through the Dublin craft workshops you picked.">
+
+    <!-- Same PWA settings as the map page. -->
+    <link rel="manifest" href="{% url 'pwa-manifest' %}">
+    <meta name="theme-color" content="#a2512e">
+    <link rel="apple-touch-icon" href="{% static 'images/icons/apple-touch-icon.png' %}">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
+    <link rel="stylesheet" href="{% static 'css/heritage_styles.css' %}">
+</head>
+
+<!-- Tells craft_trail.js whether "My trails" can be used. -->
+<body data-logged-in="{% if user.is_authenticated %}true{% else %}false{% endif %}">
+
+<!-- Same header as the map page; the links go back to its sections. -->
+<header class="topbar">
+
+    <div class="brand">
+        <div class="brand-mark">✦</div>
+        <span>HeritageConnect</span>
+    </div>
+
+    <button
+        id="navToggle"
+        class="nav-toggle"
+        type="button"
+        aria-label="Open menu"
+        aria-expanded="false"
+        aria-controls="mainNav"
+    >
+        <span></span>
+        <span></span>
+        <span></span>
+    </button>
+
+    <nav id="mainNav" class="nav-links" aria-label="Main">
+        <a href="{% url 'heritage-map' %}#explore">Explore</a>
+        <a href="{% url 'heritage-map' %}#resultsPanel">Artisans</a>
+        <a href="{% url 'heritage-map' %}#routesSection">Heritage Routes</a>
+        <a href="{% url 'heritage-map' %}#insightsSection">Insights</a>
+        <a href="{% url 'craft-trail' %}" class="active" aria-current="page">Craft Trail</a>
+        <a href="{% url 'heritage-map' %}#aboutSection">About</a>
+    </nav>
+
+    <div class="nav-user-area">
+        {% if user.is_authenticated %}
+            <span class="nav-username">{{ user.username }}</span>
+            <form method="post" action="{% url 'logout' %}" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="nav-auth-link nav-logout-btn">Logout</button>
+            </form>
+        {% else %}
+            <a href="{% url 'login' %}" class="nav-auth-link">Login</a>
+            <a href="{% url 'register' %}" class="nav-register-btn">Register</a>
+        {% endif %}
+    </div>
+
+</header>
+
+<main class="page-shell">
+
+    <section class="intro-section">
+        <div>
+            <div class="location-label">DUBLIN, IRELAND</div>
+            <h1>Your craft trail.</h1>
+        </div>
+        <p class="intro-copy">
+            One walking route through the makers you picked,
+            in the order that gives the shortest walk.
+        </p>
+    </section>
+
+    <!-- Summary and buttons, in the same place as the filters on the map page. -->
+    <section class="trail-toolbar">
+        <div class="trail-total" id="trailSummary" aria-live="polite">
+            Planning your trail…
+        </div>
+
+        <div class="filter-actions trail-actions-row">
+            <button id="startHereBtn" class="nearest-action" type="button">
+                ◆ Start from my location
+            </button>
+            <button id="startFirstBtn" class="nearest-action" type="button" hidden>
+                ◆ Don't use my location
+            </button>
+            <button id="copyLinkBtn" class="nearest-action" type="button">
+                Copy trail link
+            </button>
+            <a class="primary-action trail-link-btn" href="{% url 'heritage-map' %}#resultsPanel">
+                Add or change makers
+            </a>
+        </div>
+    </section>
+
+    <section class="content-grid">
+
+        <div class="map-card">
+            <div id="trailMap" role="region" aria-label="Map of the craft trail"></div>
+        </div>
+
+        <aside class="results-panel" aria-labelledby="stopsTitle">
+            <div class="results-header">
+                <div>
+                    <h2 id="stopsTitle">Stops in walking order</h2>
+                    <p id="trailStartText">Ordered for the shortest walk.</p>
+                </div>
+            </div>
+
+            <!-- One card per stop, like the artisan cards on the map page. -->
+            <div id="trailSteps" class="trail-stop-grid"></div>
+
+            <p class="trail-note">
+                The makers are fictional examples on real Dublin streets.
+                Walking times assume about 5 km/h.
+            </p>
+        </aside>
+
+        <!-- My trails: saved trails of the logged-in user (/api/v1/trails/). -->
+        <section class="results-panel my-trails" id="myTrails" aria-labelledby="myTrailsTitle">
+            <div class="results-header">
+                <div>
+                    <h2 id="myTrailsTitle">My trails</h2>
+                    <p>Save a trail to open it again later.</p>
+                </div>
+            </div>
+
+            {% if user.is_authenticated %}
+                <form id="saveTrailForm" class="save-trail-form">
+                    <label for="trailName" class="visually-hidden">Trail name</label>
+                    <input
+                        id="trailName"
+                        class="form-control"
+                        type="text"
+                        maxlength="100"
+                        placeholder="Name this trail, e.g. Saturday in the Liberties"
+                        required
+                    >
+                    <button id="saveTrailBtn" class="primary-action" type="submit">
+                        Save trail
+                    </button>
+                </form>
+                <p id="saveTrailMessage" class="save-trail-message" aria-live="polite"></p>
+
+                <div id="savedTrails" class="trail-stop-grid"></div>
+            {% else %}
+                <p class="save-trail-message">
+                    <a id="loginToSave" href="{% url 'login' %}">Log in</a>
+                    to save your trails and see them here.
+                </p>
+            {% endif %}
+        </section>
+
+    </section>
+
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="{% static 'js/craft_trail.js' %}"></script>
+
+</body>
+</html>
