@@ -63,6 +63,13 @@ function clearHeritageSites() {
     heritageLayer.clearLayers();
     directionsLayer.clearLayers();
     heritageHideButton.hidden = true;
+
+    // Also close the "2.3 km · 31 min" summary and put the normal status
+    // back, so nothing still talks about the route or places just cleared.
+    document.querySelector(".directions-popup") && map.closePopup();
+    if (/^Walking route|heritage sites? within/.test(mapStatus.textContent)) {
+        setStatus(`${artisanData.length} artisans loaded`);
+    }
 }
 
 // Show the bottom-left button with a label, e.g. "✕ Clear directions".
