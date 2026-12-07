@@ -515,7 +515,7 @@ then `up -d web` and `restart nginx`.
 
 ## Credits
 
-Project setup is based on the CMPU4058 lab exercises (Weeks 1–4).
+Project setup is based on the CMPU4058 lab exercises (Weeks 1–11).
 Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
 with address lookup from Nominatim and heritage places from the
 [Overpass API](https://overpass-api.de/). Stored route geometry and live walking directions
