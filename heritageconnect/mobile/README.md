@@ -14,8 +14,10 @@ artisan cards and heritage route cards, in the same colours and fonts.
 | Artisan details | Description, region, opening hours, tap-to-call phone, website, "Show on map" |
 | Heritage routes | Route cards; tapping one zooms the map to the route |
 | Heritage nearby | OpenStreetMap museums, monuments and historic sites around a workshop or the phone's GPS (`/api/v1/heritage-sites/nearby/`), 500 m / 1 km / 2 km, small dots and a search circle on the map; the last answer is saved for offline use |
-| Walking directions | "🚶 Directions" in the details card: OSRM walking route from the tapped point or GPS (`/api/v1/artisans/{id}/directions/`); offline, a straight line and a time estimate worked out on the phone |
-| Nearby alerts (geofencing) | "🔔 Nearby alerts" keeps watching the GPS (`watchPosition`). Within 150 m of a workshop the phone vibrates and shows "You're 120 m from …" with its opening hours; it alerts again only after you walk 250 m away. Works offline (checks the artisans saved on the phone) |
+| Walking directions | "Directions" in the details card: OSRM walking route from the tapped point or GPS (`/api/v1/artisans/{id}/directions/`); offline, a straight line and a time estimate worked out on the phone |
+| Nearby alerts (geofencing) | The bell button on the map (under the location button) turns them on and off. The app keeps watching the GPS (`watchPosition`). Within 150 m of a workshop the phone vibrates and shows "You're 120 m from …" with its opening hours; it alerts again only after you walk 250 m away. Works offline (checks the artisans saved on the phone) |
+| Craft trail | "+ Add to trail" on 2-6 makers, then "Plan walking trail": one OSRM walking route through them in the shortest order (`/api/v1/artisans/trail/`), with the distance and time |
+| Sort by | Sorts the cards by name, distance from your point, distance from your last trail stop, heritage sites nearby or craft; the choice is remembered |
 | Heritage score | Artisan cards show how many heritage sites are within 500 m (counted by PostGIS) |
 | Online / offline | `cordova-plugin-network-information`; offline banner and last downloaded data from `localStorage` (`storage.js`) |
 | Login and + Add | Token login (`/api/v1/auth/token/`); logged-in users add a workshop at the tapped point or their GPS position |
