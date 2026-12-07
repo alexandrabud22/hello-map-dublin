@@ -63,7 +63,12 @@ const LocateControl = L.Control.extend({
         button.type = "button";
         button.title = "Show my location";
         button.setAttribute("aria-label", "Show my location");
-        button.textContent = "📍";
+        // A small drawn icon (SVG) instead of an emoji.
+        button.innerHTML =
+            '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" ' +
+            'stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+            '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>' +
+            '<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
 
         // Stop the click from also choosing a point on the map underneath.
         L.DomEvent.disableClickPropagation(button);

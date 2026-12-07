@@ -41,7 +41,7 @@ const heritageHideButton =
 
 // On phones the button goes into the bar under the map (next to "Reset
 // map"), so it never covers a popup on the small map. On wider screens it
-// stays on the map, under the 📍 button.
+// stays on the map, under the location button.
 const phoneLayout = window.matchMedia("(max-width: 820px)");
 
 function placeHideButton() {

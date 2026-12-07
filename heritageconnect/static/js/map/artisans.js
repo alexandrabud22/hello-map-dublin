@@ -68,7 +68,75 @@ function displayArtisans(features) {
     updateResults(features);
 }
 
+// ---------- Sorting the cards ("Sort by") ----------
+
+const sortSelect = document.getElementById("sortSelect");
+
+// The cards shown last, so "Sort by" can sort them again without
+// redrawing the map markers (an open popup stays open).
+let lastResults = [];
+
+// Remembered between visits; localStorage can fail (private mode).
+try {
+    sortSelect.value = localStorage.getItem("heritage-sort") || "name";
+} catch (error) {
+    sortSelect.value = "name";
+}
+
+sortSelect.addEventListener("change", () => {
+    try {
+        localStorage.setItem("heritage-sort", sortSelect.value);
+    } catch (error) {
+        // Not important: the cards are just sorted by name next visit.
+    }
+    updateResults(lastResults);
+});
+
+function sortArtisans(features) {
+    const lastStop = artisanById(trailIds[trailIds.length - 1]);
+
+    // Options that need a point or a trail are greyed out without one.
+    sortSelect.querySelector('[value="near"]').disabled = !selectedLocation;
+    sortSelect.querySelector('[value="trail"]').disabled = !lastStop;
+    if (sortSelect.selectedOptions[0]?.disabled) {
+        sortSelect.value = "name";
+    }
+
+    const byName = (a, b) => a.properties.name.localeCompare(b.properties.name);
+    // Metres from a point, measured by Leaflet (the API already did the
+    // spatial search; this only orders the cards on screen).
+    const metresFrom = (lat, lng) => (feature) => map.distance(
+        [lat, lng],
+        [feature.geometry.coordinates[1], feature.geometry.coordinates[0]]
+    );
+    const sorted = [...features];
+
+    switch (sortSelect.value) {
+    case "near": {
+        const distance = metresFrom(selectedLocation.lat, selectedLocation.lng);
+        return sorted.sort((a, b) => distance(a) - distance(b));
+    }
+    case "trail": {
+        // Makers already in the trail go last: the next stop is at the top.
+        const [lng, lat] = lastStop.geometry.coordinates;
+        const distance = metresFrom(lat, lng);
+        const inTrail = (f) => (trailIds.includes(f.id) ? 1 : 0);
+        return sorted.sort((a, b) => inTrail(a) - inTrail(b) || distance(a) - distance(b));
+    }
+    case "heritage":
+        return sorted.sort((a, b) =>
+            (b.properties.heritage_nearby || 0) - (a.properties.heritage_nearby || 0) || byName(a, b));
+    case "craft":
+        return sorted.sort((a, b) =>
+            a.properties.craft_type.localeCompare(b.properties.craft_type) || byName(a, b));
+    default:
+        return sorted.sort(byName);
+    }
+}
+
 function updateResults(features) {
+    lastResults = features;
+    features = sortArtisans(features);
     resultsContainer.innerHTML = "";
 
     const resultsPanel = document.getElementById("resultsPanel");
@@ -733,6 +801,9 @@ async function runNearbySearch(
         const features =
             data.features ||
             [];
+
+        // A nearby search is easiest to read closest first.
+        sortSelect.value = "near";
 
         showResults(
             features

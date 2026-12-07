@@ -9,9 +9,10 @@ class MapManager {
         this.markersById = {};
         this.routesById = {};
 
-        // Set by app.js: what to do when the map is tapped / 📍 is pressed.
+        // Set by app.js: what to do when the map is tapped / the location button is pressed.
         this.onMapClick = null;
         this.onLocate = null;
+        this.onAlerts = null;
         // Set by app.js: a workshop was chosen on the map (popup opened).
         this.onSelectArtisan = null;
         this.activeId = null;
@@ -80,7 +81,7 @@ class MapManager {
         });
         this.heritageHideButton = new HideControl().addTo(this.map).getContainer();
 
-        // 📍 button under the zoom buttons (like the website's locate button).
+        // Location button under the zoom buttons (like the website's).
         const LocateControl = L.Control.extend({
             options: { position: "topleft" },
             onAdd: () => {
@@ -88,13 +89,30 @@ class MapManager {
                 button.type = "button";
                 button.title = "Use my location";
                 button.setAttribute("aria-label", "Use my location");
-                button.textContent = "📍";
+                button.innerHTML = LOCATE_ICON;
                 L.DomEvent.disableClickPropagation(button);
                 L.DomEvent.on(button, "click", () => this.onLocate && this.onLocate());
                 return button;
             },
         });
         new LocateControl().addTo(this.map);
+
+        // Small bell under it: turns the nearby alerts (geofencing) on/off.
+        const AlertsControl = L.Control.extend({
+            options: { position: "topleft" },
+            onAdd: () => {
+                const button = L.DomUtil.create("button", "locate-btn alerts-btn leaflet-bar");
+                button.type = "button";
+                button.title = "Nearby alerts: off";
+                button.setAttribute("aria-label", "Nearby alerts");
+                button.setAttribute("aria-pressed", "false");
+                button.innerHTML = BELL_ICON;
+                L.DomEvent.disableClickPropagation(button);
+                L.DomEvent.on(button, "click", () => this.onAlerts && this.onAlerts());
+                return button;
+            },
+        });
+        this.alertsButton = new AlertsControl().addTo(this.map).getContainer();
 
         // Tapping the map chooses the search point (same as the website).
         this.map.on("click", (event) => {
@@ -172,6 +190,13 @@ class MapManager {
             this.markersById[feature.id] = marker;
             marker.feature = feature; // used by the cluster list
         }
+    }
+
+    // Shows whether the nearby alerts are on (filled bell, accent colour).
+    setAlertsOn(on) {
+        this.alertsButton.classList.toggle("on", on);
+        this.alertsButton.setAttribute("aria-pressed", String(on));
+        this.alertsButton.title = `Nearby alerts: ${on ? "on" : "off"}`;
     }
 
     // Popup size that fits a phone: never wider than the map minus a
@@ -499,7 +524,7 @@ function artisanPopupElement(feature) {
     const box = document.createElement("div");
     box.className = "popup";
     box.innerHTML =
-        `<div class="popup-craft">${craft.icon} ${escapeHtml(craft.label)}</div>` +
+        `<div class="popup-craft">${escapeHtml(craft.label)}</div>` +
         `<strong>${escapeHtml(p.name)}</strong>` +
         `<div class="popup-line">${escapeHtml(p.artisan_name)}</div>` +
         `<div class="popup-line popup-address">${escapeHtml(p.address)}</div>` +
@@ -524,6 +549,19 @@ function artisanPopupElement(feature) {
     L.DomEvent.disableClickPropagation(box);
     return box;
 }
+
+// Small drawn icons (SVG, not emoji) for the map buttons. currentColor
+// makes them follow the button's text colour.
+const LOCATE_ICON =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+    '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>' +
+    '<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+
+const BELL_ICON =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
 
 // Blue numbered badge next to a trail stop (offset so the craft pin
 // underneath can still be seen).

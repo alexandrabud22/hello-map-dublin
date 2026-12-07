@@ -51,7 +51,15 @@ class HeritageApp {
         byId("nearbyBtn").addEventListener("click", () => this.searchNearby());
         byId("nearestBtn").addEventListener("click", () => this.findNearest());
         byId("heritageBtn").addEventListener("click", () => this.heritageNearMe());
-        byId("alertsBtn").addEventListener("click", () => this.toggleAlerts());
+        mapManager.onAlerts = () => this.toggleAlerts();
+
+        // Sort: remember the choice on the phone.
+        const sortSelect = byId("sortSelect");
+        sortSelect.value = savedSort();
+        sortSelect.addEventListener("change", () => {
+            saveSort(sortSelect.value);
+            this.renderList();
+        });
         byId("geofenceClose").addEventListener("click", () => this.hideAlert());
         byId("geofenceView").addEventListener("click", () => {
             this.hideAlert();
@@ -67,7 +75,7 @@ class HeritageApp {
         byId("panelClose").addEventListener("click", () => closePanel());
 
         // One click listener per list (event delegation). Each card has
-        // three buttons: the card itself, "📍 Map" and "+ Trail".
+        // three buttons: the card itself, "Map" and "+ Trail".
         byId("results").addEventListener("click", (event) => {
             const card = event.target.closest(".result-item");
             if (!card) {
@@ -198,15 +206,58 @@ class HeritageApp {
                 (!regionId || String(p.region) === regionId);
         });
 
-        return this.searchResults
-            ? list // already sorted by distance
-            : list.sort((a, b) => a.properties.name.localeCompare(b.properties.name));
+        return this.sortArtisans(list);
+    }
+
+    // Order of the list, from the "Sort by" menu. Distances are worked out
+    // on the phone (distanceKm), so sorting also works offline.
+    sortArtisans(list) {
+        const select = document.getElementById("sortSelect");
+        const lastStop = this.artisans.find(
+            (f) => f.id === this.trailIds[this.trailIds.length - 1]);
+
+        // Options that need a point or a trail are greyed out without one.
+        select.querySelector('[value="near"]').disabled = !this.searchPoint;
+        select.querySelector('[value="trail"]').disabled = !lastStop;
+        if (select.selectedOptions[0]?.disabled) {
+            select.value = this.searchResults ? "near" : "name";
+        }
+
+        const byName = (a, b) => a.properties.name.localeCompare(b.properties.name);
+        const metresFrom = (point) => (f) => distanceKm(
+            point.lat, point.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+
+        switch (select.value) {
+        case "near": {
+            const distance = metresFrom(this.searchPoint);
+            return list.sort((a, b) => distance(a) - distance(b));
+        }
+        case "trail": {
+            // Makers already in the trail go last: the next stop is at the top.
+            const [lng, lat] = lastStop.geometry.coordinates;
+            const distance = metresFrom({ lat, lng });
+            const inTrail = (f) => (this.trailIds.includes(f.id) ? 1 : 0);
+            return list.sort((a, b) => inTrail(a) - inTrail(b) || distance(a) - distance(b));
+        }
+        case "heritage":
+            return list.sort((a, b) =>
+                (b.properties.heritage_nearby || 0) - (a.properties.heritage_nearby || 0) || byName(a, b));
+        case "craft":
+            return list.sort((a, b) =>
+                a.properties.craft_type.localeCompare(b.properties.craft_type) || byName(a, b));
+        default:
+            return list.sort(byName);
+        }
     }
 
     render() {
         const artisans = this.visibleArtisans();
         mapManager.showArtisans(artisans);
+        this.renderList(artisans);
+    }
 
+    // Only the cards (the map markers stay, so an open popup stays open).
+    renderList(artisans = this.visibleArtisans()) {
         document.getElementById("resultsTitle").textContent =
             this.searchResults ? "Artisans nearby" : "Artisans";
         document.getElementById("resultsSubtitle").textContent = this.searchResults
@@ -290,6 +341,8 @@ class HeritageApp {
 
             mapManager.showSearchPoint(point.lat, point.lng);
             mapManager.showRadius(point.lat, point.lng, radius);
+            // A nearby search is easiest to read closest first.
+            document.getElementById("sortSelect").value = "near";
             this.render();
             // Stay on the map so the search circle is visible; the cards
             // below update and the user can scroll down to them.
@@ -341,7 +394,7 @@ class HeritageApp {
         mapManager.clearSearch();
 
         const info = document.getElementById("pointInfo");
-        info.textContent = "Tap the map or 📍 to choose a search location.";
+        info.textContent = "Tap the map or the location button to choose a search location.";
         info.classList.remove("selected");
 
         this.render();
@@ -377,7 +430,7 @@ class HeritageApp {
         ].filter(([, value]) => value);
 
         openPanel(`
-            <div class="details-craft" style="color:${craft.color}">${craft.icon} ${escapeHtml(craft.label)}</div>
+            <div class="details-craft" style="color:${craft.color}">${escapeHtml(craft.label)}</div>
             <h2>${escapeHtml(p.name)}</h2>
             ${p.description ? `<p class="details-text">${escapeHtml(p.description)}</p>` : ""}
             <dl class="details">
@@ -385,7 +438,7 @@ class HeritageApp {
             </dl>
             <div class="details-actions">
                 <button id="showOnMapBtn" class="btn primary" type="button">Show on map</button>
-                <button id="directionsBtn" class="btn" type="button">🚶 Directions</button>
+                <button id="directionsBtn" class="btn" type="button">Directions</button>
             </div>
             <p id="directionsResult" class="directions-result" hidden></p>
             ${heritageSection("Heritage nearby")}
@@ -447,7 +500,7 @@ class HeritageApp {
 
         const p = route.properties;
         result.innerHTML =
-            `🚶 <strong>${formatMetres(p.distance_m)}</strong> · <strong>${formatMinutes(p.duration_min)}</strong> walk` +
+            `<strong>${formatMetres(p.distance_m)}</strong> · <strong>${formatMinutes(p.duration_min)}</strong> walk` +
             (p.straight_line ? " <span>(straight line, no route service)</span>" : "");
 
         mapManager.showDirections(route, start.lat, start.lng);
@@ -456,7 +509,7 @@ class HeritageApp {
 
     // ---------- Card <-> map link ----------
 
-    // "📍 Map" on a card: scroll up to the map and open the marker.
+    // "Map" on a card: scroll up to the map and open the marker.
     showOnMap(id) {
         closePanel();
         document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
@@ -498,6 +551,10 @@ class HeritageApp {
         // The old route is out of date now.
         document.getElementById("trailResult").innerHTML = "";
         this.renderTrailBar();
+
+        // "Closest to last trail stop" changes with every stop, so the list
+        // is sorted again (the map markers stay as they are).
+        this.renderList();
     }
 
     renderTrailBar() {
@@ -560,7 +617,7 @@ class HeritageApp {
 
         result.innerHTML = `
             <p class="trail-total">
-                🚶 <strong>${formatMetres(t.distance_m)}</strong> ·
+                <strong>${formatMetres(t.distance_m)}</strong> ·
                 <strong>${formatMinutes(t.duration_min)}</strong> walk, ${t.stops.length} makers
                 ${t.straight_line ? "<span>(straight lines, no route service)</span>" : ""}
             </p>
@@ -670,8 +727,6 @@ class HeritageApp {
     // ---------- Nearby alerts (geofencing) ----------
 
     toggleAlerts() {
-        const button = document.getElementById("alertsBtn");
-
         if (geofence.isOn()) {
             geofence.stop();
             mapManager.clearUserPosition();
@@ -683,7 +738,14 @@ class HeritageApp {
             geofence.onMove = (lat, lng, accuracy) =>
                 mapManager.showUserPosition(lat, lng, accuracy);
             geofence.onEnter = (feature, metres) => this.showAlert(feature, metres);
-            geofence.onError = (error) => setStatus(locationErrorMessage(error));
+            geofence.onError = (error) => {
+                setStatus(locationErrorMessage(error));
+                // No permission: switch the alerts (and the bell) off again.
+                if (error.code === 1) {
+                    geofence.stop();
+                    mapManager.setAlertsOn(false);
+                }
+            };
 
             try {
                 geofence.start();
@@ -694,10 +756,7 @@ class HeritageApp {
             }
         }
 
-        const on = geofence.isOn();
-        button.setAttribute("aria-pressed", String(on));
-        button.classList.toggle("on", on);
-        button.innerHTML = `🔔 Nearby alerts: <strong>${on ? "On" : "Off"}</strong>`;
+        mapManager.setAlertsOn(geofence.isOn());
     }
 
     showAlert(feature, metres) {
@@ -707,7 +766,7 @@ class HeritageApp {
 
         this.alertArtisanId = feature.id;
         document.getElementById("geofenceText").innerHTML = `
-            <strong>${craft.icon} You're ${Math.round(metres)} m from ${escapeHtml(p.name)}</strong>
+            <strong>You're ${Math.round(metres)} m from ${escapeHtml(p.name)}</strong>
             <span>${escapeHtml(craft.label)} by ${escapeHtml(p.artisan_name)}${openText ? " · " + escapeHtml(openText) : ""}</span>
         `;
         document.getElementById("geofenceToast").hidden = false;
@@ -892,7 +951,7 @@ function artisanCard(f, state) {
     return (
         `<article class="result-item${active ? " is-active" : ""}" data-id="${escapeHtml(f.id)}">` +
         `<button class="result-main" type="button" aria-label="Details for ${escapeHtml(p.name)}">` +
-        `<span class="result-craft">${craft.icon} ${escapeHtml(craft.label)}</span>` +
+        `<span class="result-craft">${escapeHtml(craft.label)}</span>` +
         `<h3>${escapeHtml(p.name)}</h3>` +
         `<p>${escapeHtml(p.artisan_name)}</p>` +
         `<p>${escapeHtml(p.address)}</p>` +
@@ -905,7 +964,7 @@ function artisanCard(f, state) {
         (p.distance_km !== undefined
             ? `<span class="result-distance">${Number(p.distance_km).toFixed(2)} km away</span>`
             : "") +
-        `<button class="card-map-btn" type="button">📍 Map</button>` +
+        `<button class="card-map-btn" type="button">Map</button>` +
         `<button class="card-trail-btn${inTrail ? " in-trail" : ""}" type="button" aria-pressed="${inTrail}">` +
         `${inTrail ? "✓ In trail" : "+ Trail"}</button>` +
         `</div>` +
@@ -1027,6 +1086,24 @@ function trailOffline(features, start) {
             stops,
         },
     };
+}
+
+// The chosen "Sort by" option is kept on the phone. localStorage can
+// fail (e.g. private mode), so it falls back to name order.
+function savedSort() {
+    try {
+        return localStorage.getItem("heritage-sort") || "name";
+    } catch (error) {
+        return "name";
+    }
+}
+
+function saveSort(value) {
+    try {
+        localStorage.setItem("heritage-sort", value);
+    } catch (error) {
+        // Not important: the list just starts sorted by name next time.
+    }
 }
 
 function distanceKm(lat1, lng1, lat2, lng2) {

@@ -500,10 +500,30 @@ body {
     color: var(--muted);
 }
 
-.recommended-label {
-    font-size: 10px;
+/* "Sort by" menu at the top right of the artisan list. */
+.sort-control {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+
+    margin: 0;
 
     color: var(--muted);
+    font-size: 12px;
+}
+
+.sort-control select {
+    min-height: 36px;
+    padding: 4px 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 9px;
+
+    background: var(--surface);
+    color: var(--text);
+
+    font-size: 13px;
 }
 
 /* Result cards fill as many columns as fit (at least 280px wide each). */
@@ -3127,4 +3147,25 @@ textarea:focus-visible {
 .trail-maker-popup button:disabled {
     opacity: 0.6;
     cursor: default;
+}
+
+/* Location button: centre the drawn icon. */
+.locate-btn svg {
+    display: block;
+    margin: auto;
+}
+
+@media (max-width: 600px) {
+    .results-header {
+        flex-wrap: wrap;
+    }
+
+    .sort-control {
+        width: 100%;
+    }
+
+    .sort-control select {
+        flex: 1;
+        min-height: 40px;
+    }
 }

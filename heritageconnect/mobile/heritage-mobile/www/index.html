@@ -100,10 +100,6 @@
         <!-- Museums, monuments and historic sites from OpenStreetMap -->
         <button id="heritageBtn" class="heritage-action" type="button">🏛 Heritage sites near me</button>
 
-        <!-- Geofencing: alert when the user walks near a workshop -->
-        <button id="alertsBtn" class="alerts-action" type="button" aria-pressed="false">
-            🔔 Nearby alerts: <strong>Off</strong>
-        </button>
     </section>
 
     <section class="map-card" id="explore">
@@ -114,7 +110,7 @@
         </div>
 
         <div id="pointInfo" class="map-hint">
-            Tap the map or 📍 to choose a search location.
+            Tap the map or the location button to choose a search location.
         </div>
 
         <div class="map-status" role="status">
@@ -137,10 +133,22 @@
             <button id="clearSearchBtn" class="link-btn" type="button" hidden>Show all</button>
         </div>
 
+        <!-- Sort the list. "Closest to last trail stop" helps to build a trail. -->
+        <div class="sort-row">
+            <label for="sortSelect">Sort by</label>
+            <select id="sortSelect">
+                <option value="name">Name (A–Z)</option>
+                <option value="near">Closest to my point</option>
+                <option value="trail">Closest to last trail stop</option>
+                <option value="heritage">Most heritage nearby</option>
+                <option value="craft">Craft</option>
+            </select>
+        </div>
+
         <!-- Craft trail: shown once a workshop is added with "+ Trail". -->
         <div id="trailBar" class="trail-bar" hidden>
             <div class="trail-bar-head">
-                <strong>🧭 Craft trail</strong>
+                <strong>Craft trail</strong>
                 <span id="trailCount">0 of 6 makers</span>
             </div>
             <ul id="trailChips" class="trail-chips"></ul>

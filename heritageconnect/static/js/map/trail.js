@@ -34,6 +34,10 @@ function toggleTrailStop(id) {
 
     saveTrail();
     renderTrailBar();
+
+    // Sort the cards again: "Closest to last trail stop" changes with every
+    // stop, and that option is only available while the trail has a stop.
+    updateResults(lastResults);
 }
 
 function renderTrailBar() {
@@ -90,6 +94,10 @@ document.getElementById("clearTrailBtn")?.addEventListener("click", () => {
     trailIds = [];
     saveTrail();
     renderTrailBar();
+
+    // Sort the cards again: "Closest to last trail stop" changes with every
+    // stop, and that option is only available while the trail has a stop.
+    updateResults(lastResults);
 });
 
 // "Plan my trail →" opens the Craft Trail page, which draws the route on

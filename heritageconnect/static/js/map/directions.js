@@ -5,7 +5,7 @@
 
 // ---------- Walking directions (OSRM, through our own API) ----------
 
-// Start point: the point chosen on the map (click or 📍), otherwise the
+// Start point: the point chosen on the map (click or the location button), otherwise the
 // browser's location.
 function getDirectionsStart() {
     if (selectedLocation) {
@@ -40,7 +40,7 @@ async function showDirections(box, popup) {
         start = await getDirectionsStart();
     } catch (error) {
         result.textContent =
-            "Choose a start point first: click the map or use 📍, then try again.";
+            "Choose a start point first: click the map or use the location button, then try again.";
         popup.update();
         return;
     }
@@ -101,7 +101,7 @@ async function showDirections(box, popup) {
             L.popup({
                 className: "directions-popup",
                 maxWidth: Math.max(180, Math.min(300, mapWidth - 100)),
-                // Narrow map: open below the buttons on the left (zoom, 📍, Clear).
+                // Narrow map: open below the buttons on the left (zoom, location, Clear).
                 autoPanPaddingTopLeft: narrow ? [20, 260] : [70, 70],
                 autoPanPaddingBottomRight: narrow ? [20, 80] : [70, 70],
             })

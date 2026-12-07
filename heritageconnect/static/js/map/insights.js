@@ -72,7 +72,7 @@ function renderRegionStats(regions) {
 
                 <p class="region-top-craft">
                     ${craft
-                        ? `Main craft: ${craft.icon} ${escapeHtml(region.top_craft_display)}`
+                        ? `Main craft: ${escapeHtml(region.top_craft_display)}`
                         : "No artisans yet"}
                 </p>
             </button>

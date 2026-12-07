@@ -508,9 +508,17 @@
 
                 </div>
 
-                <span class="recommended-label">
-                    Recommended
-                </span>
+                <!-- Sort the cards. "Closest to last trail stop" helps to build a trail. -->
+                <label class="sort-control">
+                    <span>Sort by</span>
+                    <select id="sortSelect">
+                        <option value="name">Name (A–Z)</option>
+                        <option value="near">Closest to my point</option>
+                        <option value="trail">Closest to last trail stop</option>
+                        <option value="heritage">Most heritage nearby</option>
+                        <option value="craft">Craft</option>
+                    </select>
+                </label>
 
             </div>
 

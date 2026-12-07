@@ -292,7 +292,8 @@ textarea {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: calc(100% - 20px);
+    /* Leaves room for the scale bar on the right. */
+    max-width: calc(100% - 110px);
 }
 
 #statusText {
@@ -370,11 +371,25 @@ textarea {
 
 /* "Use my location" button on the map (like the website). */
 .locate-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 34px;
     height: 34px;
     border: none;
     background: #fff;
+    color: var(--text);
     font-size: 16px;
+}
+
+/* Nearby alerts bell: accent colour and a filled bell while it is on. */
+.alerts-btn.on {
+    background: var(--accent);
+    color: #fff;
+}
+
+.alerts-btn.on svg path:first-child {
+    fill: currentColor;
 }
 
 /* Craft pins (same as the website). */
@@ -509,7 +524,7 @@ textarea {
     color: var(--text);
 }
 
-/* Card chosen on the map (or with "📍 Map"). */
+/* Card chosen on the map (or with "Map"). */
 .result-item.is-active {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(162, 81, 46, 0.25);
@@ -830,23 +845,6 @@ textarea {
 }
 
 /* ---------- Nearby alerts (geofencing) ---------- */
-.alerts-action {
-    width: 100%;
-    margin-top: 10px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: #fff;
-    color: var(--text);
-    font-size: 15px;
-}
-
-.alerts-action.on {
-    border-color: #2f6f8f;
-    background: #eaf3f7;
-    color: #1f4f66;
-}
-
 .geofence-toast {
     position: fixed;
     left: 12px;
@@ -904,7 +902,7 @@ textarea {
     font-size: 12px;
 }
 
-/* ---------- Card buttons: "📍 Map" and "+ Trail" ---------- */
+/* ---------- Card buttons: "Map" and "+ Trail" ---------- */
 .card-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1124,4 +1122,25 @@ textarea {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
     font-size: 13px;
     font-weight: 700;
+}
+
+/* ---------- "Sort by" above the artisan list ---------- */
+.sort-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.sort-row select {
+    flex: 1;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
 }
