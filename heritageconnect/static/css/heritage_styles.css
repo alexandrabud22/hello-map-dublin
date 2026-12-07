@@ -1441,6 +1441,7 @@ textarea:focus-visible {
 }
 
 .routes-section,
+.insights-section,
 .about-section {
     margin-top: 48px;
     scroll-margin-top: 90px;
@@ -2127,4 +2128,754 @@ textarea:focus-visible {
     border-radius: 50%;
 
     font-size: 14px;
+}
+
+/* Walking directions button and result inside the artisan popup. */
+.popup-directions-btn {
+    width: 100%;
+    margin-top: 10px;
+    padding: 6px 10px;
+
+    border: 1px solid #2f6f8f;
+    border-radius: 8px;
+
+    background: #ffffff;
+    color: #2f6f8f;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.popup-directions-btn:hover {
+    background: #eaf3f7;
+}
+
+.popup-directions-result {
+    margin: 6px 0 0;
+
+    font-size: 12px;
+    color: var(--text);
+}
+
+.popup-directions-result span {
+    color: var(--muted);
+}
+
+.directions-popup span {
+    color: var(--muted);
+}
+
+/* ---------- Region insights (spatial analytics) ---------- */
+.region-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 16px;
+}
+
+.region-stat-card {
+    display: flex;
+    flex-direction: column;
+
+    padding: 18px;
+
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+
+    background: var(--surface);
+    box-shadow: var(--shadow);
+
+    color: var(--text);
+    text-align: left;
+
+    cursor: pointer;
+}
+
+.region-stat-card:hover {
+    border-color: var(--accent);
+}
+
+.region-stat-type {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.region-stat-card h3 {
+    margin: 4px 0 12px;
+    font-size: 19px;
+}
+
+.region-stat-card dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+
+    margin: 0 0 12px;
+}
+
+.region-stat-card dt {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.region-stat-card dd {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.region-density {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.region-density-bar {
+    display: block;
+
+    height: 6px;
+    margin-top: 4px;
+
+    border-radius: 999px;
+    background: var(--surface-alt);
+    overflow: hidden;
+}
+
+.region-density-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.region-top-craft {
+    margin: 10px 0 0;
+    font-size: 13px;
+}
+
+/* "Shade regions by" in the Map layers box, and its colour legend. */
+.shade-control {
+    display: block;
+    margin-top: 10px;
+
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.shade-control select {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 4px;
+
+    border: 1px solid var(--border);
+    border-radius: 6px;
+
+    font-size: 11px;
+}
+
+.map-legend > div.shade-legend {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+
+    margin-top: 6px;
+
+    font-size: 10px;
+}
+
+.map-legend > div.shade-legend[hidden] {
+    display: none;
+}
+
+.shade-legend i {
+    flex: 1;
+    height: 8px;
+}
+
+.shade-legend span {
+    padding: 0 4px;
+}
+
+/* Heritage score on the artisan cards. */
+.result-heritage {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+/* ---------- Design polish: layer panel, selection, focus, phones ---------- */
+
+/* Layer panel: compact, and only as wide as its title while collapsed. */
+.map-legend {
+    width: 200px;
+    padding: 10px 12px;
+
+    /* Solid, so popups behind it do not show through. */
+    background: var(--surface);
+}
+
+.map-legend.collapsed {
+    width: auto;
+    padding: 0;
+}
+
+.map-legend.collapsed .legend-toggle {
+    padding: 8px 12px;
+}
+
+.legend-toggle {
+    min-height: 32px;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+.map-legend .layer-toggle {
+    min-height: 28px;
+    margin: 2px 0;
+}
+
+/* A long panel scrolls inside itself instead of running off the map. */
+.map-legend:not(.collapsed) {
+    max-height: calc(100% - 90px);
+    overflow-y: auto;
+}
+
+/* Selected maker: the card stands out... */
+.result-item.selected {
+    background: #fbf1ea;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+
+/* ...and so does its marker (bigger, with a white and terracotta ring). */
+.craft-marker.is-active .craft-pin {
+    transform: rotate(-45deg) scale(1.2);
+    box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 6px var(--accent),
+        0 4px 10px rgba(0, 0, 0, 0.35);
+    animation: pin-pop 0.35s ease-out;
+}
+
+@keyframes pin-pop {
+    from { transform: rotate(-45deg) scale(0.9); }
+    to { transform: rotate(-45deg) scale(1.2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .craft-marker.is-active .craft-pin {
+        animation: none;
+    }
+}
+
+/* Keyboard focus: cards and map markers get a clear outline. */
+.result-item:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.leaflet-marker-icon:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: 50%;
+}
+
+/* Scrolling to a card leaves room for the sticky header. */
+.result-item {
+    scroll-margin-top: 100px;
+}
+
+/* "Show in list" button inside the artisan popup. */
+.popup-card-link {
+    margin: 2px 0 4px;
+    padding: 4px 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    background: var(--surface);
+    color: var(--accent-dark);
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.popup-card-link:hover {
+    border-color: var(--accent);
+}
+
+/* The hide/clear button sits under the map buttons (top-left). */
+.leaflet-top .heritage-hide-btn {
+    margin-top: 10px;
+}
+
+/* Phones and touch screens: comfortable tap targets on the map. */
+@media (pointer: coarse), (max-width: 820px) {
+    .leaflet-touch .leaflet-bar a,
+    .leaflet-bar a,
+    .leaflet-control.locate-btn {
+        width: 40px;
+        height: 40px;
+        line-height: 40px;
+    }
+
+    .legend-toggle,
+    .map-legend .layer-toggle {
+        min-height: 40px;
+    }
+
+    .shade-control select {
+        min-height: 40px;
+    }
+
+    .popup-card-link,
+    .popup-heritage-btn,
+    .popup-heritage-radius,
+    .popup-directions-btn {
+        min-height: 40px;
+    }
+}
+
+@media (max-width: 820px) {
+    .nav-auth-link {
+        min-height: 40px;
+    }
+
+    /* Layer panel under the location hint, never wider than the map. */
+    .map-legend {
+        max-width: calc(100% - 80px);
+    }
+
+    .map-legend:not(.collapsed) {
+        width: 210px;
+        /* Ends above the "Reset map" button; the rest scrolls inside. */
+        max-height: calc(100% - 150px);
+    }
+
+    /* Long status messages show one line ending in "..." on small maps
+       (screen readers still hear the whole message). */
+    .map-status {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .heritage-hide-btn {
+        min-height: 40px;
+    }
+}
+
+/* ---------- Phones: a calmer map ----------
+   Only the controls people tap stay on the map. The location hint, the
+   status message and "Reset map" move into a slim bar under the map
+   (same elements, same IDs; only their position changes). */
+@media (max-width: 820px) {
+    .map-card {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+    }
+
+    #map {
+        grid-column: 1 / -1;
+    }
+
+    /* The bar under the map: hint on the first row, status + Reset below. */
+    .selected-location-info,
+    .map-status,
+    .reset-map-btn {
+        position: static;
+        box-shadow: none;
+    }
+
+    .selected-location-info {
+        grid-column: 1 / -1;
+        max-width: none;
+        margin: 0;
+        padding: 10px 14px 2px;
+        border: none;
+        border-top: 1px solid var(--border);
+        border-radius: 0;
+        background: var(--surface);
+        font-size: 12px;
+    }
+
+    .map-status {
+        grid-column: 1;
+        max-width: none;
+        min-width: 0;
+        padding: 4px 14px 10px;
+        border: none;
+        border-radius: 0;
+        background: var(--surface);
+        color: var(--muted);
+    }
+
+    .reset-map-btn {
+        grid-column: 2;
+        align-self: stretch;
+        margin: 0;
+        padding: 0 14px;
+        border: none;
+        border-left: 1px solid var(--border);
+        border-radius: 0;
+        background: var(--surface);
+        min-height: 44px;
+    }
+
+    /* With the hint gone from the map, the layer panel moves to the top. */
+    .map-legend {
+        top: 12px;
+    }
+
+    .map-legend:not(.collapsed) {
+        /* 100% is now the map plus the bar under it. */
+        max-height: calc(100% - 130px);
+    }
+
+    /* The scale bar is not needed on a small map. */
+    .leaflet-control-scale {
+        display: none;
+    }
+}
+
+/* Touch phones zoom with two fingers, so the +/- buttons are hidden there
+   (they stay for mouse users, and on desktop). */
+@media (max-width: 820px) and (pointer: coarse) {
+    .leaflet-control-zoom {
+        display: none;
+    }
+}
+
+/* ---------- Phones: compact artisan popup ----------
+   Smaller text and spacing so the popup fits the small map (the desktop
+   popup is unchanged). */
+@media (max-width: 820px) {
+    .leaflet-popup-content {
+        margin: 10px 12px;
+        font-size: 12px;
+        line-height: 1.35;
+    }
+
+    .leaflet-popup-content h3 {
+        margin: 0 18px 6px 0; /* room for the close button */
+        font-size: 15px;
+        line-height: 1.2;
+    }
+
+    .leaflet-popup-content p {
+        margin: 1px 0;
+    }
+
+    /* "Show in list" as a small text link instead of a pill button. */
+    .popup-card-link,
+    .leaflet-touch .popup-card-link {
+        min-height: 32px;
+        margin: 4px 0 0;
+        padding: 0;
+        border: none;
+        background: none;
+        font-size: 12px;
+        text-decoration: underline;
+    }
+
+    .popup-heritage {
+        margin-top: 6px;
+        padding-top: 6px;
+    }
+
+    /* Heritage nearby button and its radius on one row. */
+    .popup-heritage-controls {
+        gap: 6px;
+    }
+
+    .popup-heritage-btn,
+    .popup-heritage-radius,
+    .popup-directions-btn {
+        min-height: 36px;
+        font-size: 12px;
+    }
+
+    .popup-heritage-btn {
+        flex: 1;
+        padding: 4px 8px;
+    }
+
+    .popup-heritage-radius {
+        padding: 2px 4px;
+    }
+
+    .popup-directions-btn {
+        margin-top: 6px;
+        padding: 4px 8px;
+    }
+
+    .popup-heritage-list {
+        max-height: 110px;
+        margin-top: 6px;
+    }
+
+    .popup-directions-result {
+        margin-top: 4px;
+    }
+}
+
+/* Phones: "Hide heritage sites" / "Clear directions" in the bar under
+   the map (see placeHideButton in heritage_map.js). */
+@media (max-width: 820px) {
+    .map-card > .heritage-hide-btn {
+        grid-column: 1 / -1;
+        justify-self: start;
+        margin: 0 14px 10px;
+        box-shadow: none;
+    }
+}
+
+/* Desktop: a long status message stays on one line and stops before the
+   location hint on the left, instead of running across the top of the map
+   (the full text shows on hover). Phones put it under the map instead. */
+@media (min-width: 821px) {
+    .map-status {
+        max-width: calc(100% - 400px);
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+}
+
+/* ---------- Craft trail ---------- */
+.trail-bar {
+    margin: 0 0 18px;
+    padding: 14px 16px;
+
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+
+    background: #fbf1ea;
+}
+
+.trail-bar[hidden] {
+    display: none;
+}
+
+.trail-bar-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+
+    font-size: 14px;
+}
+
+.trail-bar-head span {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.trail-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    margin: 10px 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.trail-chips li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    padding: 4px 4px 4px 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    background: var(--surface);
+
+    font-size: 12px;
+}
+
+.trail-chip-remove {
+    min-width: 28px;
+    min-height: 28px;
+
+    border: none;
+    border-radius: 50%;
+
+    background: none;
+    color: var(--muted);
+
+    cursor: pointer;
+}
+
+.trail-chip-remove:hover {
+    background: var(--surface-alt);
+    color: var(--text);
+}
+
+.trail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.trail-plan-btn,
+.trail-clear-btn {
+    min-height: 38px;
+    padding: 6px 14px;
+
+    border-radius: 999px;
+
+    font-size: 13px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.trail-plan-btn {
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+}
+
+.trail-plan-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.trail-clear-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.trail-result:empty {
+    display: none;
+}
+
+.trail-result {
+    margin-top: 12px;
+    font-size: 13px;
+}
+
+.trail-total {
+    margin: 0 0 6px;
+}
+
+.trail-total span,
+.trail-stops span {
+    color: var(--muted);
+}
+
+.trail-stops {
+    margin: 0;
+    padding-left: 20px;
+}
+
+.trail-stops li {
+    margin: 4px 0;
+}
+
+.trail-stops span {
+    display: block;
+    font-size: 12px;
+}
+
+/* "+ Add to trail" on a card. */
+.trail-toggle-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    background: var(--surface);
+    color: var(--accent-dark);
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.trail-toggle-btn.in-trail,
+.popup-trail-btn.in-trail {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+}
+
+/* "Show in list" and "+ Add to trail" side by side in the popup. */
+.popup-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 4px;
+}
+
+.popup-links .popup-card-link {
+    margin: 0;
+}
+
+.popup-trail-btn {
+    padding: 4px 10px;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    background: var(--surface);
+    color: var(--accent-dark);
+
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+/* Numbered stop on the map. */
+.trail-stop-marker {
+    background: none;
+    border: none;
+}
+
+.trail-stop-marker span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 24px;
+    height: 24px;
+
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+
+    background: #2f6f8f;
+    color: #ffffff;
+
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+
+    font-size: 13px;
+    font-weight: 700;
+}
+
+@media (max-width: 820px) {
+    .trail-toggle-btn,
+    .popup-trail-btn {
+        min-height: 36px;
+    }
+}
+
+/* Card footer: region, trail button and Edit/Delete wrap on small cards. */
+.result-footer {
+    flex-wrap: wrap;
 }

@@ -1,9 +1,17 @@
 # HeritageConnect
 
 My project is a location-based app for finding traditional craft makers and heritage
-trails in Dublin, for CMPU4058 Advanced Web Mapping, Assignment 1. Visitors can find
-nearby workshops, explore cultural areas and find makers along a walking route.
-Registered users can add, edit and delete their own workshops.
+trails in Dublin, for CMPU4058 Advanced Web Mapping (Assignment 1, extended for
+Assignment 2). Visitors can find nearby workshops, explore cultural areas, find makers
+along a walking route, see the heritage sites around a workshop and get walking
+directions to it. Registered users can add, edit and delete their own workshops.
+
+| Submission | Link |
+| --- | --- |
+| Live website (Azure, HTTPS) | https://heritageconnect-ab.swedencentral.cloudapp.azure.com/heritage/ |
+| Source code | https://github.com/alexandrabud22/hello-map-dublin (folder `heritageconnect/`) |
+| Android app (Cordova) | `HeritageConnect-debug.apk`, submitted with this assignment; source in [`mobile/`](mobile/README.md) |
+| API documentation | https://heritageconnect-ab.swedencentral.cloudapp.azure.com/api/docs/ |
 
 ## Features
 
@@ -15,6 +23,15 @@ Registered users can add, edit and delete their own workshops.
 - Progressive Web App: installable, and the map opens offline with the last saved data.
 - **Heritage nearby:** museums, galleries, monuments and historic sites from OpenStreetMap
   (Overpass API), saved in PostGIS and searched with `ST_DWithin` around any workshop.
+- **Craft trail planner:** pick 2–6 makers and get one walking route that visits them all,
+  in a sensible order (nearest maker next, found by PostGIS), with the time for each stop.
+- **Walking directions** to a workshop (OSRM routing through the Django API, cached, with a
+  straight-line fallback measured by PostGIS).
+- **Region insights:** area, artisans per km², heritage sites and route length for every
+  cultural region (`ST_Area`, `ST_Within`, `ST_Intersection`), shown as cards and as a
+  shaded map. Every workshop also shows its "heritage score" (heritage sites within 500 m).
+- **Android app (Cordova)** with GPS search, token login, offline data and **Nearby alerts**
+  (geofencing: the phone buzzes when you walk within 150 m of a workshop).
 
 ![HeritageConnect map](docs/screenshots/A23-main-map.png)
 
@@ -31,6 +48,39 @@ Nginx is the only service the browser talks to; it serves static files and passe
 requests to Django. PostGIS stores the data, and a named volume keeps it between restarts.
 
 ![Architecture](docs/architecture-diagram.png)
+
+The Assignment 2 deployment on Azure (GitHub renders this diagram):
+
+```mermaid
+flowchart LR
+    subgraph clients["Clients"]
+        W["Website / PWA<br>Leaflet + service worker"]
+        A["Android app<br>Cordova + Leaflet"]
+    end
+    subgraph azure["Azure VM (Docker Compose)"]
+        N["Nginx<br>HTTPS, static files"]
+        D["Django + DRF<br>Gunicorn"]
+        P[("PostgreSQL + PostGIS")]
+        C["certbot<br>Let's Encrypt"]
+    end
+    subgraph osm["OpenStreetMap services"]
+        O["Overpass API<br>heritage places"]
+        R["OSRM<br>walking routes"]
+        T["Map tiles"]
+    end
+    W -- "HTTPS, session login" --> N
+    A -- "HTTPS, token login, CORS" --> N
+    N --> D
+    D --> P
+    D -- "download once, save in PostGIS" --> O
+    D -- "cached 1 day" --> R
+    C -. "certificate" .-> N
+    W --> T
+    A --> T
+```
+
+The browser and the app only talk to our own API. Django calls Overpass and OSRM,
+keeps the answers (PostGIS tables / cache) and still answers when they are down.
 
 Workshops are points, cultural regions are polygons and routes are lines. Coordinates
 use SRID 4326; route lengths use EPSG:2157 for measurements in metres. The spatial fields
@@ -80,6 +130,13 @@ Database migrations and static file collection run automatically during startup.
 The sample workshops, four cultural regions, three routes and the demo account are
 loaded **automatically** the first time the containers start (only when the database is
 empty, so saved data is never replaced). Open [HeritageConnect](http://localhost:8000/).
+
+The sample data has 26 fictional makers. To add the 14 makers that came with Assignment 2
+to a database that already has data (it never deletes anything, and can be run twice):
+
+```bash
+docker compose exec web python manage.py add_more_artisans
+```
 
 To reset the sample data by hand:
 
@@ -152,6 +209,30 @@ The same owner/staff permissions apply to token requests. CORS is enabled only f
 `/api/` URLs and only for the origins in `DJANGO_CORS_ALLOWED_ORIGINS`
 (Cordova on Android uses `https://localhost`).
 
+### Walking directions and region insights
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/artisans/{id}/directions/?lat=&lng=` | Walking route (GeoJSON LineString) with `distance_m` and `duration_min` |
+| `GET /api/v1/regions/stats/` | Area (km²), artisans, artisans per km², heritage sites, route km and main craft per region |
+| `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in order, with each leg's distance and time |
+
+The craft trail starts at the chosen map point (or the first maker) and always walks to the
+nearest maker not visited yet: PostGIS sorts the remaining makers with `ST_Distance` at every
+step. OSRM then draws one walking route through all the stops in that order. Like directions,
+it is cached and falls back to straight lines measured by PostGIS if OSRM is down.
+
+Directions come from the OSRM "foot" server (`heritage/routing.py`). Each answer is kept in
+Django's cache for a day. If OSRM does not answer, the API returns a straight line with the
+distance from PostGIS (`ST_Distance`) and `"straight_line": true`, so the user still gets an
+estimate. Trips over 20 km are refused (too far to walk).
+
+The region numbers are calculated by PostGIS in `heritage/analytics.py`: `ST_Area` on
+geography (square metres) and `ST_Within` for the heritage sites inside each region (one
+query with subqueries), and `ST_Intersection` + `ST_Length` for the metres of heritage
+route inside each region (one small query per region). The heritage
+score on each workshop is a subquery with `ST_DWithin` (500 m), so there are no Python loops.
+
 ### Heritage nearby (OpenStreetMap / Overpass API)
 
 Heritage places come from the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API),
@@ -185,8 +266,10 @@ map stays clean. In the mobile app: the details card and **🏛 Heritage sites n
 docker compose exec web python manage.py test heritage -v 2
 ```
 
-The tests check location searches, permissions, incorrect inputs, invalid geometry and
-route lengths using a separate temporary database. Screenshots include
+The 74 tests check location searches, permissions, incorrect inputs, invalid geometry,
+route lengths, token login, the PWA files, Heritage nearby, walking directions, the craft trail and
+region statistics, using a separate temporary database. Overpass and OSRM are replaced by fake
+answers in the tests, so they never need the internet. Screenshots include
 [accessibility results](docs/screenshots/A30-lighthouse-accessibility.png),
 [data after restart](docs/screenshots/A28-data-persists-after-restart.png) and
 [spatial query plans](docs/screenshots/A29-spatial-index-query-plans.png).
@@ -222,9 +305,21 @@ when Chrome allows installing. Service workers only run on HTTPS or `localhost`.
 
 ## Limitations and deployment
 
-The sample makers are fictional, cultural boundaries are approximate and routes are
-stored rather than calculated live. Map tiles and address lookup need internet access.
-The dataset is small, so large-scale performance has not been tested.
+The sample makers are fictional and cultural boundaries are approximate. Heritage routes
+are stored, while walking directions are calculated live by OSRM. Map tiles, address
+lookup and new directions need internet access. The public Overpass and OSRM servers are
+free and sometimes busy, which is why their answers are saved and have fallbacks. The
+dataset is small, so large-scale performance has not been tested.
+
+## Marking scheme: where to find it
+
+| Criterion | Evidence |
+| --- | --- |
+| **Functionality** | Live site (HTTPS) and APK; CRUD with permissions; 5 spatial searches; Heritage nearby, directions, region insights; PWA offline ([A33](docs/screenshots/A33-pwa-offline.png), [A34](docs/screenshots/A34-pwa-azure-offline.png)); Cordova app ([mobile/README.md](mobile/README.md)) |
+| **Elegance** | RESTful DRF viewsets and actions (`heritage/views.py`); external services behind our own API (`overpass.py`, `routing.py`); Docker stack with health checks, internal network and HTTPS ([A31](docs/screenshots/A31-https-hsts-redirect.png), [A32](docs/screenshots/A32-azure-live-https.png)); GiST indexes ([A29](docs/screenshots/A29-spatial-index-query-plans.png)) |
+| **Innovation** | Craft trail planner (PostGIS ordering + OSRM multi-stop route); OpenStreetMap heritage data stored in PostGIS; geofencing alerts in the app (`mobile/.../js/geofence.js`); walking directions with fallback; region analytics with a shaded map; offline search on the phone |
+| **Readability** | Commented code; this README, [mobile README](mobile/README.md), [database schema](docs/database-schema.md), Swagger docs ([A25](docs/screenshots/A25-swagger-api-docs.png)) |
+| **Language features** | `ST_DWithin`, `ST_Distance`, `ST_Buffer`, `ST_Contains`, `ST_Within`, `ST_Intersection`, `ST_Area`, `ST_Transform` through GeoDjango; subqueries instead of loops (`analytics.py`); `async`/`await` + `fetch` in all the JavaScript; tests with mocks (`heritage/tests.py`) |
 
 ## Production deployment
 
@@ -249,6 +344,7 @@ docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py 
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py load_heritage_data --if-empty
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py create_demo_user
 docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py load_heritage_sites --if-empty
+docker compose -p heritage -f compose.deploy.yaml run --rm web python manage.py add_more_artisans
 docker compose -p heritage -f compose.deploy.yaml up -d
 docker compose -p heritage -f compose.deploy.yaml ps
 ```
@@ -292,8 +388,9 @@ then `up -d web` and `restart nginx`.
 Project setup is based on the CMPU4058 lab exercises (Weeks 1–4).
 Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
 with address lookup from Nominatim and heritage places from the
-[Overpass API](https://overpass-api.de/). Stored route geometry uses [OSRM](https://project-osrm.org/)
-walking routes from the FOSSGIS server (`routing.openstreetmap.de`).
+[Overpass API](https://overpass-api.de/). Stored route geometry and live walking directions
+use [OSRM](https://project-osrm.org/) walking routes from the FOSSGIS server
+(`routing.openstreetmap.de`). The mobile app follows the Lab 11 Cordova structure.
 
 Libraries: [Django](https://www.djangoproject.com/),
 [Django REST Framework](https://www.django-rest-framework.org/),

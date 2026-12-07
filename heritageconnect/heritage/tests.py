@@ -177,6 +177,20 @@ class PermissionTests(HeritageTestData):
             self.client.patch(url, body, format="json").status_code, 200
         )
 
+    def test_edit_workshop_with_no_region_or_owner(self):
+        # "Far" is outside every region and has no owner. Editing it used
+        # to crash with a 500 error.
+        self.client.force_authenticate(self.staff)
+        response = self.client.patch(
+            f"/api/v1/artisans/{self.far.id}/",
+            {"properties": {"opening_hours": "10:00 - 16:00"}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["properties"]["region_name"])
+        self.assertIsNone(response.data["properties"]["owner_username"])
+
     def test_staff_can_moderate_any_artisan(self):
         self.client.force_authenticate(self.staff)
         response = self.client.delete(f"/api/v1/artisans/{self.near.id}/")
@@ -747,4 +761,226 @@ class HeritageSiteTests(APITestCase):
         # A historic building used as a museum counts as a museum.
         self.assertEqual([s.category for s in sites], ["MUSEUM", "CHURCH"])
         post.assert_not_called()
+
+# A fake OSRM answer: a short walking route with 3 points.
+FAKE_OSRM = {
+    "code": "Ok",
+    "routes": [{
+        "geometry": {
+            "type": "LineString",
+            "coordinates": [[-6.2660, 53.3455], [-6.2655, 53.3458], [-6.2650, 53.3460]],
+        },
+        "distance": 150.4,
+        "duration": 125.0,
+    }],
+}
+
+# Walking directions to a workshop (OSRM mocked, never the real internet).
+@mock.patch("heritage.routing.requests.get")
+class DirectionsTests(HeritageTestData):
+
+    def setUp(self):
+        # Empty cache and rate-limit counters for every test.
+        cache.clear()
+
+    def url(self, artisan, lat=53.3455, lng=-6.2660):
+        return f"/api/v1/artisans/{artisan.id}/directions/?lat={lat}&lng={lng}"
+
+    def test_returns_walking_route_as_geojson(self, get):
+        get.return_value = mock.Mock(json=mock.Mock(return_value=FAKE_OSRM))
+
+        response = self.client.get(self.url(self.near))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["geometry"]["type"], "LineString")
+        self.assertEqual(len(response.data["geometry"]["coordinates"]), 3)
+        self.assertEqual(response.data["properties"]["distance_m"], 150)
+        self.assertEqual(response.data["properties"]["duration_min"], 2)
+        self.assertFalse(response.data["properties"]["straight_line"])
+
+    def test_same_trip_is_cached(self, get):
+        get.return_value = mock.Mock(json=mock.Mock(return_value=FAKE_OSRM))
+
+        self.client.get(self.url(self.near))
+        self.client.get(self.url(self.near))
+
+        self.assertEqual(get.call_count, 1)
+
+    def test_osrm_down_gives_straight_line_from_postgis(self, get):
+        get.side_effect = requests.ConnectionError("OSRM is down")
+
+        response = self.client.get(self.url(self.near))
+
+        self.assertEqual(response.status_code, 200)
+        properties = response.data["properties"]
+        self.assertTrue(properties["straight_line"])
+        self.assertEqual(len(response.data["geometry"]["coordinates"]), 2)
+        # About 100 m between the two points.
+        self.assertTrue(80 < properties["distance_m"] < 130, properties)
+
+    def test_too_far_to_walk_returns_400(self, get):
+        # From Cork to Dublin.
+        response = self.client.get(self.url(self.near, lat=51.8985, lng=-8.4756))
+
+        self.assertEqual(response.status_code, 400)
+        get.assert_not_called()
+
+    def test_missing_artisan_returns_404(self, get):
+        response = self.client.get("/api/v1/artisans/999999/directions/?lat=53.3&lng=-6.2")
+        self.assertEqual(response.status_code, 404)
+
+# Spatial analytics: region statistics and the heritage score.
+class AnalyticsTests(HeritageTestData):
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        # One place next to "Near" (in Region A) and one far away.
+        HeritageSite.objects.create(
+            osm_type="node", osm_id=1, name="Close Museum", category="MUSEUM",
+            location=Point(-6.2652, 53.3461, srid=4326),
+        )
+        HeritageSite.objects.create(
+            osm_type="node", osm_id=2, name="Far Castle", category="CASTLE",
+            location=Point(-6.10, 53.40, srid=4326),
+        )
+        # A diagonal route fully inside Region B (about 1.03 km long).
+        # Diagonal on purpose: the GEOS 3.9 library in the postgis:16-3.4
+        # Docker image returns an empty ST_Intersection for a perfectly
+        # horizontal test line inside a rectangle (real routes are fine).
+        HeritageRoute.objects.create(
+            name="Diagonal Route", route_type="WALKING",
+            path=LineString((-6.288, 53.338), (-6.274, 53.342), srid=4326),
+        )
+
+    def test_artisans_have_heritage_score(self):
+        response = self.client.get("/api/v1/artisans/?page_size=100")
+        scores = {
+            f["properties"]["name"]: f["properties"]["heritage_nearby"]
+            for f in response.data["results"]["features"]
+        }
+        self.assertEqual(scores["Near"], 1)
+        self.assertEqual(scores["Far"], 0)
+
+    def test_region_stats_from_postgis(self):
+        response = self.client.get("/api/v1/regions/stats/")
+
+        self.assertEqual(response.status_code, 200)
+        stats = {r["name"]: r for r in response.data["results"]}
+        region_a = stats["Region A"]
+
+        # Region A is about 0.93 km wide and 0.44 km high.
+        self.assertTrue(0.3 < region_a["area_km2"] < 0.5, region_a)
+        self.assertEqual(region_a["artisans"], 1)
+        self.assertEqual(region_a["heritage_sites"], 1)
+        self.assertEqual(region_a["top_craft"], "POTTERY")
+        region_b = stats["Region B"]
+        self.assertEqual(region_b["heritage_sites"], 0)
+        # ST_Intersection + ST_Length: the diagonal route is about 1.03 km.
+        self.assertTrue(1.0 < region_b["route_km"] < 1.1, region_b)
+
+# The extra sample makers can be added to a database that already has data.
+class AddMoreArtisansTests(HeritageTestData):
+
+    def test_adds_once_and_keeps_existing_data(self):
+        before = ArtisanLocation.objects.count()
+
+        call_command("add_more_artisans", stdout=mock.Mock())
+        after_first = ArtisanLocation.objects.count()
+        call_command("add_more_artisans", stdout=mock.Mock())
+
+        # 14 new makers the first time, none the second time.
+        self.assertEqual(after_first, before + 14)
+        self.assertEqual(ArtisanLocation.objects.count(), after_first)
+        # The existing test workshops are still there.
+        self.assertTrue(ArtisanLocation.objects.filter(name="Near").exists())
+        # New makers in Ireland, with no owner.
+        howth = ArtisanLocation.objects.get(name="Howth Harbour Pottery")
+        self.assertIsNone(howth.owner)
+        self.assertAlmostEqual(howth.location.y, 53.3887, places=3)
+
+# A fake OSRM answer for a trail: one leg per stop.
+def fake_trail_response(legs):
+    response = mock.Mock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "code": "Ok",
+        "routes": [{
+            "geometry": {"type": "LineString", "coordinates": [[-6.26, 53.34], [-6.27, 53.35]]},
+            "distance": sum(legs),
+            "duration": sum(legs) / 1.3,
+            "legs": [{"distance": d, "duration": d / 1.3} for d in legs],
+        }],
+    }
+    return response
+
+# Craft trail: several makers in one walking route (OSRM mocked).
+@mock.patch("heritage.routing.requests.get")
+class CraftTrailTests(HeritageTestData):
+
+    def setUp(self):
+        cache.clear()
+        # Three makers in a line going east from the start point.
+        self.start = (53.3450, -6.2700)
+        self.a = ArtisanLocation.objects.create(
+            name="Stop A", artisan_name="A", craft_type="POTTERY", address="x",
+            location=Point(-6.2680, 53.3450, srid=4326))
+        self.b = ArtisanLocation.objects.create(
+            name="Stop B", artisan_name="B", craft_type="WEAVING", address="x",
+            location=Point(-6.2620, 53.3450, srid=4326))
+        self.c = ArtisanLocation.objects.create(
+            name="Stop C", artisan_name="C", craft_type="LEATHER", address="x",
+            location=Point(-6.2560, 53.3450, srid=4326))
+
+    def url(self, ids, start=True):
+        url = "/api/v1/artisans/trail/?ids=" + ",".join(str(i) for i in ids)
+        if start:
+            url += f"&lat={self.start[0]}&lng={self.start[1]}"
+        return url
+
+    def test_orders_stops_nearest_first(self, get):
+        get.return_value = fake_trail_response([130, 400, 400])
+
+        # Chosen in a mixed-up order: C, A, B.
+        response = self.client.get(self.url([self.c.id, self.a.id, self.b.id]))
+
+        self.assertEqual(response.status_code, 200)
+        stops = response.data["properties"]["stops"]
+        self.assertEqual([s["name"] for s in stops], ["Stop A", "Stop B", "Stop C"])
+        self.assertEqual([s["order"] for s in stops], [1, 2, 3])
+        self.assertEqual(response.data["properties"]["distance_m"], 930)
+        self.assertFalse(response.data["properties"]["straight_line"])
+        # OSRM gets the start point and then the stops in that order.
+        url = get.call_args[0][0]
+        self.assertIn("-6.27000,53.34500;-6.26800,53.34500;-6.26200,53.34500;-6.25600,53.34500", url)
+
+    def test_without_start_point_starts_at_first_maker(self, get):
+        get.return_value = fake_trail_response([400, 400])
+
+        response = self.client.get(self.url([self.c.id, self.a.id, self.b.id], start=False))
+
+        stops = response.data["properties"]["stops"]
+        self.assertEqual([s["name"] for s in stops], ["Stop C", "Stop B", "Stop A"])
+        self.assertEqual(stops[0]["leg_distance_m"], 0)
+
+    def test_osrm_down_uses_straight_lines_from_postgis(self, get):
+        get.side_effect = requests.ConnectionError("OSRM is down")
+
+        response = self.client.get(self.url([self.a.id, self.b.id]))
+
+        properties = response.data["properties"]
+        self.assertTrue(properties["straight_line"])
+        # Start -> A is about 130 m, A -> B about 400 m.
+        self.assertTrue(480 < properties["distance_m"] < 580, properties)
+        self.assertEqual(len(response.data["geometry"]["coordinates"]), 3)
+
+    def test_needs_between_two_and_six_makers(self, get):
+        self.assertEqual(self.client.get(self.url([self.a.id])).status_code, 400)
+        many = [self.a.id, self.b.id, self.c.id, self.near.id, self.liberties.id, self.far.id, 999]
+        self.assertEqual(self.client.get(self.url(many)).status_code, 400)
+        self.assertEqual(self.client.get("/api/v1/artisans/trail/?ids=a,b").status_code, 400)
+        get.assert_not_called()
+
+    def test_unknown_maker_returns_404(self, get):
+        self.assertEqual(self.client.get(self.url([self.a.id, 999999])).status_code, 404)
 

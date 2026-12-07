@@ -193,9 +193,9 @@ function clusterList(markers) {
 
         // Open the normal artisan popup at that workshop.
         button.addEventListener("click", () => {
-            L.popup()
+            L.popup(artisanPopupOptions())
                 .setLatLng(marker.getLatLng())
-                .setContent(createArtisanPopup(item.feature))
+                .setContent(artisanPopupElement(item.feature))
                 .openOn(map);
         });
 
@@ -211,6 +211,14 @@ const bufferLayer = L.layerGroup().addTo(map);
 
 const routeLayersById = {};
 
+// Region polygons by id, so the analytics can colour them.
+const regionLayersById = {};
+
+// Regions are drawn in their own lower "pane", so routes and markers are
+// always on top of them (even when the regions are shaded).
+map.createPane("regionsPane");
+map.getPane("regionsPane").style.zIndex = 350; // normal shapes are 400
+
 const resultsSubtitle =
     document.getElementById("resultsSubtitle");
 
@@ -219,6 +227,12 @@ const DEFAULT_RESULTS_SUBTITLE =
 
 let artisanData = [];
 let artisanMarkers = [];
+
+// The maker selected on the map or in the list (card + marker highlighted).
+let activeArtisanId = null;
+
+// Makers chosen for the craft trail (artisan ids, in the order picked).
+let trailIds = [];
 
 let selectedLocation = null;
 let selectedLocationMarker = null;
@@ -231,6 +245,10 @@ let newArtisanLocation = null;
 let editingArtisanId = null;
 
 let addressSearchTimer = null;
+
+// Time of the last click on the small form map. An address search that
+// finishes after this click must not move the pin the user placed.
+let lastManualPinTime = 0;
 
 const mapStatus =
     document.getElementById("mapStatus");
@@ -292,8 +310,26 @@ const artisanFormMessage =
 const artisanAddressInput =
     document.getElementById("artisanAddress");
 
+let statusTimer = null;
+
 function setStatus(message) {
+    clearTimeout(statusTimer);
     mapStatus.textContent = message;
+
+    // A long message is cut with "..." on the map; hovering shows all of it.
+    mapStatus.title = message;
+}
+
+// A short notice that goes away by itself after a few seconds, then the
+// status shows `afterwards` (e.g. "13 artisans loaded").
+function showTemporaryStatus(message, afterwards, milliseconds = 5000) {
+    setStatus(message);
+
+    statusTimer = setTimeout(() => {
+        if (mapStatus.textContent === message) {
+            mapStatus.textContent = afterwards;
+        }
+    }, milliseconds);
 }
 
 // Follow API pages so every workshop, region and route is loaded.
@@ -412,6 +448,32 @@ function getApiHeaders() {
     return headers;
 }
 
+// Popup size and position for artisan popups. On a phone-sized map the
+// popup is narrower, and the map pans so it opens below the map buttons
+// (top) and to the right of the left-hand buttons. Desktop is unchanged.
+function artisanPopupOptions() {
+    if (window.matchMedia("(max-width: 820px)").matches) {
+        return {
+            // At most 240px, and narrower on very small phones so it still
+            // fits beside the buttons on the left.
+            maxWidth: Math.min(240, map.getSize().x - 100),
+            autoPanPaddingTopLeft: [60, 70],
+            autoPanPaddingBottomRight: [12, 30],
+        };
+    }
+    return {};
+}
+
+// The artisan popup as a real HTML element (not a string). Leaflet keeps
+// an element when popup.update() resizes the popup; with a string it
+// re-builds the popup from scratch, which wiped the Heritage nearby list
+// and the directions result.
+function artisanPopupElement(feature) {
+    const box = document.createElement("div");
+    box.innerHTML = createArtisanPopup(feature);
+    return box;
+}
+
 function createArtisanPopup(feature) {
     const properties =
         feature.properties;
@@ -443,6 +505,17 @@ function createArtisanPopup(feature) {
             <strong>Hours:</strong>
             ${escapeHtml(properties.opening_hours || "Not available")}
         </p>
+
+        <div class="popup-links">
+            <button type="button" class="popup-card-link"
+                    data-artisan-id="${escapeHtml(feature.id)}">
+                Show in list ↓
+            </button>
+            <button type="button" class="popup-trail-btn"
+                    data-artisan-id="${escapeHtml(feature.id)}">
+                + Add to trail
+            </button>
+        </div>
 
         ${heritagePopupSection(feature)}
     `;
@@ -482,8 +555,22 @@ function displayArtisans(features) {
             );
 
         marker.bindPopup(
-            createArtisanPopup(feature)
+            artisanPopupElement(feature),
+            artisanPopupOptions()
         );
+
+        // Opening a marker's popup (a click, or Enter on a focused marker)
+        // selects its card too. Leaflet opens the popup on Enter without
+        // a "click" event, so "popupopen" covers mouse and keyboard.
+        marker.on("popupopen", () => setActiveArtisan(feature.id));
+
+        // The cluster group re-draws markers when the map zooms, which
+        // resets their CSS classes, so put the highlight back.
+        marker.on("add", () => {
+            if (feature.id === activeArtisanId) {
+                marker.getElement()?.classList.add("is-active");
+            }
+        });
 
         marker.addTo(
             artisanLayer
@@ -556,6 +643,14 @@ function updateResults(features) {
         result.className =
             "result-item";
 
+        // Used to find the card again when its marker is clicked.
+        result.dataset.artisanId = feature.id;
+
+        if (feature.id === activeArtisanId) {
+            result.classList.add("selected");
+            result.setAttribute("aria-current", "true");
+        }
+
         result.innerHTML = `
             <div class="result-category">
                 ${escapeHtml(properties.craft_type_display)}
@@ -582,6 +677,12 @@ function updateResults(features) {
                 ${escapeHtml(properties.description || "")}
             </p>
 
+            ${
+                properties.heritage_nearby
+                    ? `<p class="result-heritage">🏛 ${properties.heritage_nearby} heritage site${properties.heritage_nearby === 1 ? "" : "s"} within 500 m</p>`
+                    : ""
+            }
+
             <div class="result-footer">
 
                 <span>
@@ -590,6 +691,15 @@ function updateResults(features) {
                         "Independent artisan")
                     }
                 </span>
+
+                <button
+                    type="button"
+                    class="trail-toggle-btn"
+                    data-artisan-id="${escapeHtml(feature.id)}"
+                    aria-pressed="${trailIds.includes(feature.id)}"
+                >
+                    ${trailIds.includes(feature.id) ? "✓ In trail" : "+ Add to trail"}
+                </button>
 
                 ${managementButtons}
 
@@ -638,10 +748,8 @@ function updateResults(features) {
                 const coordinates =
                     feature.geometry.coordinates;
 
-                resultsContainer
-                    .querySelectorAll(".result-item.selected")
-                    .forEach((item) => item.classList.remove("selected"));
-                result.classList.add("selected");
+                // Highlight this card and its marker.
+                setActiveArtisan(feature.id);
 
                 const mapCard = document.getElementById("explore");
                 const mapBox = mapCard.getBoundingClientRect();
@@ -722,6 +830,9 @@ async function loadArtisans() {
         setStatus(
             `${artisanData.length} artisans loaded`
         );
+
+        // The region numbers change when workshops are added or removed.
+        loadRegionStats();
     } catch (error) {
         console.error(error);
 
@@ -746,6 +857,7 @@ async function loadRegions() {
             features,
             {
                 style: REGION_STYLE,
+                pane: "regionsPane",
 
                 onEachFeature:
                     function (
@@ -771,14 +883,17 @@ async function loadRegions() {
                             </p>
                         `);
 
+                        regionLayersById[feature.id] = layer;
+
                         // Highlight the region while the mouse is over it.
                         layer.on("mouseover", () => {
                             layer.setStyle(REGION_HOVER_STYLE);
                             layer.bringToFront();
                         });
 
+                        // Back to its normal (or shaded) colour.
                         layer.on("mouseout", () => {
-                            layer.setStyle(REGION_STYLE);
+                            layer.setStyle(regionStyleFor(feature.id));
                         });
 
                         layer.on(
@@ -795,6 +910,8 @@ async function loadRegions() {
         ).addTo(
             regionLayer
         );
+
+        applyRegionShading();
     } catch (error) {
         console.error(error);
     }
@@ -1449,6 +1566,8 @@ function initialiseArtisanLocationMap() {
         artisanLocationMap.on(
             "click",
             function (event) {
+                lastManualPinTime = Date.now();
+
                 selectArtisanFormLocation(
                     event.latlng.lat,
                     event.latlng.lng
@@ -1593,6 +1712,8 @@ async function geocodeArtisanAddress() {
         initialiseArtisanLocationMap();
     }
 
+    const searchStartTime = Date.now();
+
     try {
         artisanFormMessage
             .textContent =
@@ -1657,6 +1778,14 @@ async function geocodeArtisanAddress() {
                 .classList
                 .add("error");
 
+            return;
+        }
+
+        // The user clicked the map while we were searching: keep their pin.
+        if (lastManualPinTime > searchStartTime) {
+            artisanFormMessage.textContent =
+                "Address found, but your own pin on the map was kept.";
+            artisanFormMessage.classList.add("success");
             return;
         }
 
@@ -2165,6 +2294,7 @@ async function deleteArtisan(
 function resetMap() {
     bufferLayer.clearLayers();
     clearHeritageSites();
+    setActiveArtisan(null);
 
     // Remove the "my location" accuracy circle too.
     if (accuracyCircle) {
@@ -2748,7 +2878,9 @@ legendToggle?.addEventListener("click", () => {
     setLegendCollapsed(!mapLegend.classList.contains("collapsed"));
 });
 
-setLegendCollapsed(window.matchMedia("(max-width: 820px)").matches);
+// Start collapsed on every screen, so the panel does not cover the map
+// when the page loads. "Map layers" opens it.
+setLegendCollapsed(true);
 
 // Load the regions and routes along with the workshop markers.
 // Load the three layers at the same time instead of one after another.
@@ -2843,10 +2975,11 @@ const HERITAGE_LANDMARKS = ["MUSEUM", "GALLERY", "CASTLE", "CHURCH", "ARCHAEOLOG
 // The search circle and the places found.
 const heritageLayer = L.layerGroup().addTo(map);
 
-// "✕ Hide heritage sites" button in the bottom-left corner of the map.
-// It only appears while heritage places are shown.
+// "✕ Hide heritage sites" button under the map buttons (top-left).
+// It only appears while heritage places are shown. Not bottom-left:
+// on phones the status message sits there.
 const HeritageHideControl = L.Control.extend({
-    options: { position: "bottomleft" },
+    options: { position: "topleft" },
 
     onAdd: function () {
         const button = L.DomUtil.create("button", "heritage-hide-btn");
@@ -2863,10 +2996,46 @@ const HeritageHideControl = L.Control.extend({
 const heritageHideButton =
     new HeritageHideControl().addTo(map).getContainer();
 
-// Remove the circle and the dots, and hide the button again.
+// On phones the button goes into the bar under the map (next to "Reset
+// map"), so it never covers a popup on the small map. On wider screens it
+// stays on the map, under the 📍 button.
+const phoneLayout = window.matchMedia("(max-width: 820px)");
+
+function placeHideButton() {
+    if (phoneLayout.matches) {
+        document.getElementById("explore").appendChild(heritageHideButton);
+    } else {
+        map._controlCorners.topleft.appendChild(heritageHideButton);
+    }
+}
+
+placeHideButton();
+phoneLayout.addEventListener("change", placeHideButton);
+
+// Walking directions drawn on the map (see showDirections).
+const directionsLayer = L.layerGroup().addTo(map);
+
+// Remove the heritage places and the directions, and hide the button.
 function clearHeritageSites() {
     heritageLayer.clearLayers();
+    directionsLayer.clearLayers();
     heritageHideButton.hidden = true;
+}
+
+// Show the bottom-left button with a label, e.g. "✕ Clear directions".
+function showClearButton(label) {
+    heritageHideButton.textContent = label;
+    heritageHideButton.hidden = false;
+}
+
+// 25 -> "25 min", 125 -> "2 h 5 min"
+function formatMinutes(minutes) {
+    const value = Math.round(Number(minutes));
+    if (value < 60) {
+        return `${value} min`;
+    }
+    const rest = value % 60;
+    return `${Math.floor(value / 60)} h${rest ? ` ${rest} min` : ""}`;
 }
 
 // 450 -> "450 m", 1500 -> "1.5 km"
@@ -2901,6 +3070,12 @@ function heritagePopupSection(feature) {
                 </select>
             </div>
             <ul class="popup-heritage-list"></ul>
+
+            <button type="button" class="popup-directions-btn"
+                    data-artisan-id="${escapeHtml(feature.id)}">
+                🚶 Walking directions
+            </button>
+            <p class="popup-directions-result"></p>
         </div>
     `;
 }
@@ -2953,9 +3128,9 @@ function drawHeritageSites(lat, lng, radius, features) {
     });
 
     // Show the hide button with the number of places.
-    heritageHideButton.textContent =
-        `✕ Hide ${features.length} heritage site${features.length === 1 ? "" : "s"}`;
-    heritageHideButton.hidden = false;
+    showClearButton(
+        `✕ Hide ${features.length} heritage site${features.length === 1 ? "" : "s"}`
+    );
 }
 
 // Popup button: find heritage places around this workshop.
@@ -3033,14 +3208,589 @@ map.on("popupopen", (event) => {
     const box =
         event.popup.getElement()?.querySelector(".popup-heritage");
 
-    if (!box) {
+    // The same popup element is reused each time it opens, so connect
+    // its buttons only once.
+    if (!box || box.dataset.connected) {
         return;
     }
+    box.dataset.connected = "true";
 
     box.querySelector(".popup-heritage-btn").addEventListener(
         "click",
         () => showHeritageNearby(box, event.popup)
     );
+
+    box.querySelector(".popup-directions-btn").addEventListener(
+        "click",
+        () => showDirections(box, event.popup)
+    );
+});
+
+// ---------- Walking directions (OSRM, through our own API) ----------
+
+// Start point: the point chosen on the map (click or 📍), otherwise the
+// browser's location.
+function getDirectionsStart() {
+    if (selectedLocation) {
+        return Promise.resolve(selectedLocation);
+    }
+
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+            reject(new Error("no geolocation"));
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            (position) => resolve({
+                lat: position.coords.latitude,
+                lng: position.coords.longitude,
+            }),
+            reject,
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    });
+}
+
+async function showDirections(box, popup) {
+    const result = box.querySelector(".popup-directions-result");
+    const artisanId = box.querySelector(".popup-directions-btn").dataset.artisanId;
+
+    result.textContent = "Finding a walking route…";
+    popup.update();
+
+    let start;
+    try {
+        start = await getDirectionsStart();
+    } catch (error) {
+        result.textContent =
+            "Choose a start point first: click the map or use 📍, then try again.";
+        popup.update();
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/api/v1/artisans/${encodeURIComponent(artisanId)}/directions/?lat=${start.lat}&lng=${start.lng}`
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error?.details?.lat?.[0] ||
+                data.error?.message ||
+                "Unable to find a route."
+            );
+        }
+
+        const route = data.properties;
+
+        // Draw the route: a white outline under a coloured line, so it is
+        // easy to see on top of the map.
+        directionsLayer.clearLayers();
+        L.geoJSON(data, { style: { color: "#ffffff", weight: 8, opacity: 0.9 } })
+            .addTo(directionsLayer);
+        const line = L.geoJSON(data, {
+            style: {
+                color: "#2f6f8f",
+                weight: 5,
+                dashArray: route.straight_line ? "6 8" : null,
+            },
+        }).addTo(directionsLayer);
+
+        L.circleMarker([start.lat, start.lng], {
+            radius: 7,
+            color: "#ffffff",
+            weight: 3,
+            fillColor: "#2f6f8f",
+            fillOpacity: 1,
+        }).bindTooltip("Start").addTo(directionsLayer);
+
+        const summary = route.straight_line
+            ? `🚶 About <strong>${formatMetres(route.distance_m)}</strong> · ` +
+              `<strong>${formatMinutes(route.duration_min)}</strong> walk ` +
+              `<span>(route service busy: straight line)</span>`
+            : `🚶 <strong>${formatMetres(route.distance_m)}</strong> · ` +
+              `<strong>${formatMinutes(route.duration_min)}</strong> walk`;
+        result.innerHTML = summary;
+
+        // Zoom to the whole route. This closes the artisan popup (its marker
+        // is re-drawn), so the summary is shown again at the workshop.
+        const end = data.geometry.coordinates[data.geometry.coordinates.length - 1];
+        // On a narrow map the popup is kept narrower and below the map
+        // buttons, so it is not cut off or covered by "Map layers".
+        const mapWidth = map.getSize().x;
+        const narrow = mapWidth < 600;
+        const showSummary = () => {
+            L.popup({
+                className: "directions-popup",
+                maxWidth: Math.max(180, Math.min(300, mapWidth - 100)),
+                // Narrow map: open below the buttons on the left (zoom, 📍, Clear).
+                autoPanPaddingTopLeft: narrow ? [20, 260] : [70, 70],
+                autoPanPaddingBottomRight: narrow ? [20, 80] : [70, 70],
+            })
+                .setLatLng([end[1], end[0]])
+                .setContent(`<strong>${escapeHtml(route.artisan_name)}</strong><br>${summary}`)
+                .openOn(map);
+        };
+
+        // Close the artisan popup so it does not cover the route, zoom to
+        // the whole route, then show the short summary at the workshop.
+        map.closePopup();
+        map.fitBounds(line.getBounds(), { padding: [70, 70], maxZoom: 17, animate: false });
+        showSummary();
+
+        showClearButton("✕ Clear directions");
+        setStatus(
+            `Walking route to ${route.artisan_name}: ${formatMetres(route.distance_m)}, ` +
+            `${formatMinutes(route.duration_min)} (© OpenStreetMap contributors, OSRM).`
+        );
+    } catch (error) {
+        result.textContent = error.message;
+    }
+
+    popup.update();
+}
+
+
+// ---------- Maker list <-> map ----------
+
+function markerForArtisan(id) {
+    return artisanMarkers.find((item) => item.feature.id === id)?.marker;
+}
+
+function cardForArtisan(id) {
+    return resultsContainer.querySelector(
+        `.result-item[data-artisan-id="${CSS.escape(String(id))}"]`
+    );
+}
+
+// Highlight one maker: its card in the list and its marker on the map.
+// null clears the highlight.
+function setActiveArtisan(id) {
+    resultsContainer
+        .querySelectorAll(".result-item.selected")
+        .forEach((card) => {
+            card.classList.remove("selected");
+            card.removeAttribute("aria-current");
+        });
+
+    artisanMarkers.forEach(({ marker }) => {
+        marker.getElement()?.classList.remove("is-active");
+        marker.setZIndexOffset(0);
+    });
+
+    activeArtisanId = id;
+
+    if (id === null || id === undefined) {
+        return;
+    }
+
+    const card = cardForArtisan(id);
+    if (card) {
+        card.classList.add("selected");
+        card.setAttribute("aria-current", "true");
+    }
+
+    const marker = markerForArtisan(id);
+    if (marker) {
+        // Drawn on top of nearby markers.
+        marker.setZIndexOffset(1000);
+        marker.getElement()?.classList.add("is-active");
+    }
+}
+
+// "Show in list" button in the artisan popup: scroll to the card and
+// put the keyboard focus on it.
+function showCardInList(id) {
+    const card = cardForArtisan(id);
+    if (!card) {
+        return;
+    }
+    setActiveArtisan(id);
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.focus({ preventScroll: true });
+}
+
+map.on("popupopen", (event) => {
+    // Clicks on buttons inside a popup must not also count as a click on
+    // the map (that chose a new search point and closed the popup).
+    L.DomEvent.disableClickPropagation(event.popup.getElement());
+
+    const button =
+        event.popup.getElement()?.querySelector(".popup-card-link");
+
+    if (button && !button.dataset.connected) {
+        button.dataset.connected = "true";
+        button.addEventListener("click", () =>
+            showCardInList(Number(button.dataset.artisanId))
+        );
+    }
+
+    const trailButton =
+        event.popup.getElement()?.querySelector(".popup-trail-btn");
+
+    if (trailButton) {
+        updateTrailButton(trailButton);
+        if (!trailButton.dataset.connected) {
+            trailButton.dataset.connected = "true";
+            trailButton.addEventListener("click", () =>
+                toggleTrailStop(Number(trailButton.dataset.artisanId))
+            );
+        }
+    }
+});
+
+
+// ---------- Craft trail (several makers in one walking route) ----------
+// Pick 2-6 makers, then Django orders them (nearest next, PostGIS) and
+// OSRM draws one walking route through all of them.
+
+const MAX_TRAIL_STOPS = 6;
+const trailBar = document.getElementById("trailBar");
+
+function artisanById(id) {
+    return artisanData.find((feature) => feature.id === id);
+}
+
+// "+ Add to trail" <-> "✓ In trail" on a card or popup button.
+function updateTrailButton(button) {
+    const inTrail = trailIds.includes(Number(button.dataset.artisanId));
+    button.textContent = inTrail ? "✓ In trail" : "+ Add to trail";
+    button.setAttribute("aria-pressed", String(inTrail));
+    button.classList.toggle("in-trail", inTrail);
+}
+
+function toggleTrailStop(id) {
+    if (trailIds.includes(id)) {
+        trailIds = trailIds.filter((trailId) => trailId !== id);
+    } else if (trailIds.length >= MAX_TRAIL_STOPS) {
+        setStatus(`A trail can have at most ${MAX_TRAIL_STOPS} makers.`);
+        return;
+    } else {
+        trailIds.push(id);
+    }
+
+    // A changed list means the old route is out of date.
+    document.getElementById("trailResult").innerHTML = "";
+    renderTrailBar();
+}
+
+function renderTrailBar() {
+    document
+        .querySelectorAll(".trail-toggle-btn, .popup-trail-btn")
+        .forEach(updateTrailButton);
+
+    if (!trailBar) {
+        return;
+    }
+    trailBar.hidden = trailIds.length === 0;
+
+    document.getElementById("trailCount").textContent =
+        `${trailIds.length} of ${MAX_TRAIL_STOPS} makers` +
+        (trailIds.length < 2 ? " · add at least 2" : "");
+
+    document.getElementById("trailChips").innerHTML = trailIds
+        .map((id) => {
+            const feature = artisanById(id);
+            const name = feature ? feature.properties.name : `Maker ${id}`;
+            return `
+                <li>
+                    ${escapeHtml(name)}
+                    <button type="button" class="trail-chip-remove"
+                            data-artisan-id="${escapeHtml(id)}"
+                            aria-label="Remove ${escapeHtml(name)} from the trail">✕</button>
+                </li>
+            `;
+        })
+        .join("");
+
+    document.getElementById("planTrailBtn").disabled = trailIds.length < 2;
+}
+
+// One click listener for all the "+ Add to trail" buttons on the cards.
+// It listens in the capture phase (true), so it runs before the card's own
+// click listener and can stop the card from also moving the map.
+resultsContainer.addEventListener("click", (event) => {
+    const button = event.target.closest(".trail-toggle-btn");
+    if (button) {
+        event.stopPropagation();
+        toggleTrailStop(Number(button.dataset.artisanId));
+    }
+}, true);
+
+document.getElementById("trailChips")?.addEventListener("click", (event) => {
+    const remove = event.target.closest(".trail-chip-remove");
+    if (remove) {
+        toggleTrailStop(Number(remove.dataset.artisanId));
+    }
+});
+
+document.getElementById("clearTrailBtn")?.addEventListener("click", () => {
+    trailIds = [];
+    document.getElementById("trailResult").innerHTML = "";
+    clearHeritageSites(); // also clears the drawn route
+    renderTrailBar();
+    setStatus(`${artisanData.length} artisans loaded`);
+});
+
+// Numbered blue badge for each stop, drawn beside the maker's pin (up and
+// to the right of its tip), so it is not mistaken for a brown cluster.
+function trailStopIcon(number) {
+    return L.divIcon({
+        className: "trail-stop-marker",
+        html: `<span>${number}</span>`,
+        iconSize: [24, 24],
+        iconAnchor: [-6, 44],
+    });
+}
+
+async function planTrail() {
+    const result = document.getElementById("trailResult");
+    result.textContent = "Planning the walking trail…";
+
+    const params = new URLSearchParams({ ids: trailIds.join(",") });
+    // Start from the point chosen on the map, if there is one.
+    if (selectedLocation) {
+        params.set("lat", selectedLocation.lat);
+        params.set("lng", selectedLocation.lng);
+    }
+
+    try {
+        const response = await fetch(`/api/v1/artisans/trail/?${params}`);
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error?.details?.ids?.[0] ||
+                data.error?.message ||
+                "Unable to plan the trail."
+            );
+        }
+
+        const trail = data.properties;
+
+        // Draw the route (white outline under a coloured line) and a
+        // numbered marker for every stop.
+        map.closePopup();
+        clearHeritageSites();
+        L.geoJSON(data, { style: { color: "#ffffff", weight: 8, opacity: 0.9 } })
+            .addTo(directionsLayer);
+        // Blue like the walking directions, so it is not mistaken for the
+        // brown heritage routes.
+        const line = L.geoJSON(data, {
+            style: {
+                color: "#2f6f8f",
+                weight: 5,
+                dashArray: trail.straight_line ? "6 8" : null,
+            },
+        }).addTo(directionsLayer);
+
+        trail.stops.forEach((stop) => {
+            L.marker([stop.lat, stop.lng], {
+                icon: trailStopIcon(stop.order),
+                zIndexOffset: 2000,
+                keyboard: false,
+            })
+                .bindTooltip(`${stop.order}. ${escapeHtml(stop.name)}`)
+                .addTo(directionsLayer);
+        });
+
+        if (selectedLocation) {
+            L.circleMarker([trail.start.lat, trail.start.lng], {
+                radius: 7,
+                color: "#ffffff",
+                weight: 3,
+                fillColor: "#2f6f8f",
+                fillOpacity: 1,
+            }).bindTooltip("Start").addTo(directionsLayer);
+        }
+
+        map.fitBounds(line.getBounds(), { padding: [60, 60], maxZoom: 17 });
+        showClearButton("✕ Clear trail");
+
+        // The order and each leg, under the chips.
+        result.innerHTML = `
+            <p class="trail-total">
+                <strong>${formatMetres(trail.distance_m)}</strong> ·
+                <strong>${formatMinutes(trail.duration_min)}</strong> walk,
+                ${trail.stops.length} makers
+                ${trail.straight_line ? "<span>(route service busy: straight lines)</span>" : ""}
+            </p>
+            <ol class="trail-stops">
+                ${trail.stops.map((stop) => `
+                    <li>
+                        <strong>${escapeHtml(stop.name)}</strong>
+                        <span>
+                            ${escapeHtml(stop.craft_type_display)}
+                            ${stop.leg_distance_m
+                                ? `· ${formatMetres(stop.leg_distance_m)}, ${formatMinutes(stop.leg_duration_min)} walk`
+                                : "· start here"}
+                        </span>
+                    </li>
+                `).join("")}
+            </ol>
+        `;
+
+        setStatus(
+            `Craft trail: ${formatMetres(trail.distance_m)}, ${formatMinutes(trail.duration_min)} ` +
+            `(© OpenStreetMap contributors, OSRM).`
+        );
+        document.getElementById("explore").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+        result.textContent = error.message;
+    }
+}
+
+document.getElementById("planTrailBtn")?.addEventListener("click", planTrail);
+
+// ---------- Region insights (spatial analytics from PostGIS) ----------
+
+// Numbers for each region by id, from /api/v1/regions/stats/.
+let regionStats = {};
+
+// Light to dark terracotta: more = darker.
+const SHADE_COLOURS = ["#f4e7dd", "#e7c6ad", "#d69b77", "#bb6d45", "#8a4526"];
+
+const shadeSelect = document.getElementById("shadeSelect");
+const shadeLegend = document.getElementById("shadeLegend");
+
+async function loadRegionStats() {
+    const container = document.getElementById("regionStats");
+
+    try {
+        const response = await fetch("/api/v1/regions/stats/");
+        if (!response.ok) {
+            throw new Error("Unable to load region insights.");
+        }
+        const data = await response.json();
+
+        regionStats = {};
+        data.results.forEach((region) => {
+            regionStats[region.id] = region;
+        });
+
+        renderRegionStats(data.results);
+        applyRegionShading();
+    } catch (error) {
+        console.error(error);
+        if (container) {
+            container.innerHTML = `<p class="text-muted">${escapeHtml(error.message)}</p>`;
+        }
+    }
+}
+
+// One card per region with its numbers.
+function renderRegionStats(regions) {
+    const container = document.getElementById("regionStats");
+    if (!container) {
+        return;
+    }
+
+    // The highest density, to draw the small bars.
+    const maxDensity = Math.max(...regions.map((r) => r.artisans_per_km2), 1);
+
+    container.innerHTML = regions.map((region) => {
+        const craft = CRAFT_STYLES[region.top_craft];
+        const barWidth = Math.round((region.artisans_per_km2 / maxDensity) * 100);
+
+        return `
+            <button type="button" class="region-stat-card" data-region-id="${escapeHtml(region.id)}">
+                <span class="region-stat-type">${escapeHtml(region.region_type)}</span>
+                <h3>${escapeHtml(region.name)}</h3>
+
+                <dl>
+                    <div><dt>Area</dt><dd>${region.area_km2} km²</dd></div>
+                    <div><dt>Artisans</dt><dd>${region.artisans}</dd></div>
+                    <div><dt>Heritage sites</dt><dd>${region.heritage_sites}</dd></div>
+                    <div><dt>Heritage route</dt><dd>${region.route_km} km</dd></div>
+                </dl>
+
+                <div class="region-density">
+                    <span>${region.artisans_per_km2} artisans per km²</span>
+                    <span class="region-density-bar"><span style="width: ${barWidth}%"></span></span>
+                </div>
+
+                <p class="region-top-craft">
+                    ${craft
+                        ? `Main craft: ${craft.icon} ${escapeHtml(region.top_craft_display)}`
+                        : "No artisans yet"}
+                </p>
+            </button>
+        `;
+    }).join("");
+}
+
+// Click a card: zoom to that region on the map.
+document.getElementById("regionStats")?.addEventListener("click", (event) => {
+    const card = event.target.closest(".region-stat-card");
+    if (!card) {
+        return;
+    }
+    const layer = regionLayersById[card.dataset.regionId];
+    if (!layer) {
+        return;
+    }
+    document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
+    map.fitBounds(layer.getBounds(), { padding: [40, 40] });
+    layer.openPopup(layer.getBounds().getCenter());
+});
+
+// Style of a region: shaded by the chosen number, or the normal style.
+function regionStyleFor(regionId) {
+    const field = shadeSelect?.value;
+    const stats = regionStats[regionId];
+
+    if (!field || !stats) {
+        return REGION_STYLE;
+    }
+
+    const values = Object.values(regionStats).map((r) => r[field]);
+    const max = Math.max(...values, 1);
+    // 0 -> lightest colour, max -> darkest colour.
+    const step = Math.min(
+        SHADE_COLOURS.length - 1,
+        Math.floor((stats[field] / max) * (SHADE_COLOURS.length - 1))
+    );
+
+    return {
+        color: "#8a4526",
+        weight: 2,
+        opacity: 0.8,
+        fillColor: SHADE_COLOURS[step],
+        fillOpacity: 0.55,
+    };
+}
+
+function applyRegionShading() {
+    Object.entries(regionLayersById).forEach(([id, layer]) => {
+        layer.setStyle(regionStyleFor(id));
+    });
+
+    // Small legend: lightest = 0, darkest = the highest value.
+    const field = shadeSelect?.value;
+    if (!shadeLegend) {
+        return;
+    }
+    if (!field || Object.keys(regionStats).length === 0) {
+        shadeLegend.hidden = true;
+        return;
+    }
+    const max = Math.max(...Object.values(regionStats).map((r) => r[field]), 1);
+    shadeLegend.innerHTML = `
+        <span>0</span>
+        ${SHADE_COLOURS.map((c) => `<i style="background: ${c}"></i>`).join("")}
+        <span>${max}</span>
+    `;
+    shadeLegend.hidden = false;
+}
+
+shadeSelect?.addEventListener("change", () => {
+    // Make sure the regions are visible when shading is chosen.
+    if (shadeSelect.value && toggleRegions && !toggleRegions.checked) {
+        toggleRegions.checked = true;
+        map.addLayer(regionLayer);
+    }
+    applyRegionShading();
 });
 
 // ---------- PWA (installable app + offline use) ----------
@@ -3058,10 +3808,14 @@ if ("serviceWorker" in navigator) {
 // Show the offline banner while there is no connection.
 const offlineBanner = document.getElementById("offlineBanner");
 
+// What the status said before going offline, to show again afterwards.
+let statusBeforeOffline = null;
+
 function updateOnlineStatus() {
     offlineBanner.hidden = navigator.onLine;
 
     if (!navigator.onLine) {
+        statusBeforeOffline = statusBeforeOffline || mapStatus.textContent;
         setStatus("Offline: showing the last saved data.");
     }
 }
@@ -3069,7 +3823,13 @@ function updateOnlineStatus() {
 window.addEventListener("offline", updateOnlineStatus);
 window.addEventListener("online", () => {
     updateOnlineStatus();
-    setStatus("Back online. Reload the page to get the latest data.");
+
+    // The notice disappears after 5 seconds instead of staying on the map.
+    showTemporaryStatus(
+        "Back online. Reload the page to get the latest data.",
+        statusBeforeOffline || `${artisanData.length} artisans loaded`
+    );
+    statusBeforeOffline = null;
 });
 updateOnlineStatus();
 

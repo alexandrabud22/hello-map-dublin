@@ -112,6 +112,54 @@ ARTISANS = [
      "Stained glass panels in traditional Irish styles."),
 ]
 
+# More fictional makers added for Assignment 2, spread across Dublin so the
+# searches, clusters and region insights have more to show. They can be
+# added to an existing database with: python manage.py add_more_artisans
+MORE_ARTISANS = [
+    ("Dame Street Silver", "Roisin Clarke", "JEWELLERY",
+     "Dame Street, Dublin 2", -6.2650, 53.3440, "10:00 - 18:00",
+     "Silver rings and pendants with Ogham inscriptions."),
+    ("Capel Street Knitters", "Brid Gallagher", "TEXTILES",
+     "Capel Street, Dublin 1", -6.2695, 53.3480, "09:30 - 17:30",
+     "Aran jumpers and hand-knitted scarves."),
+    ("Meath Street Tannery", "Ciaran Daly", "LEATHER",
+     "Meath Street, Dublin 8", -6.2775, 53.3415, "10:00 - 17:00",
+     "Belts, wallets and satchels from vegetable-tanned leather."),
+    ("Kilmainham Forge", "Tadhg Murray", "OTHER",
+     "Inchicore Road, Dublin 8", -6.3030, 53.3405, "By appointment",
+     "Blacksmith making gates, hooks and fire tools."),
+    ("Rathmines Loom Room", "Saoirse Quinn", "WEAVING",
+     "Rathmines Road, Dublin 6", -6.2655, 53.3225, "10:00 - 16:00",
+     "Weaving classes and hand-woven throws."),
+    ("Ranelagh Clay Works", "Fiona Healy", "POTTERY",
+     "Ranelagh, Dublin 6", -6.2560, 53.3260, "11:00 - 18:00",
+     "Wheel-thrown mugs and bowls with Irish glazes."),
+    ("Ringsend Boat Carvers", "Dermot Lynch", "WOODCARVING",
+     "Ringsend, Dublin 4", -6.2270, 53.3415, "09:00 - 16:00",
+     "Carved oars, boat models and driftwood pieces."),
+    ("Drumcondra Harp Makers", "Una Whelan", "OTHER",
+     "Drumcondra Road, Dublin 9", -6.2580, 53.3690, "By appointment",
+     "Small Irish harps built and repaired by hand."),
+    ("Glasnevin Botanic Prints", "Aisling Barry", "PAINTING",
+     "Botanic Road, Dublin 9", -6.2700, 53.3700, "10:00 - 17:00",
+     "Botanical prints and watercolours of native plants."),
+    ("Clontarf Basket Weavers", "Colm Farrell", "WEAVING",
+     "Vernon Avenue, Clontarf", -6.1970, 53.3660, "10:00 - 16:00",
+     "Willow baskets and creels woven the traditional way."),
+    ("Howth Harbour Pottery", "Eimear Hughes", "POTTERY",
+     "Harbour Road, Howth", -6.0668, 53.3887, "11:00 - 17:00",
+     "Sea-inspired ceramics glazed with local sand."),
+    ("Blackrock Market Jewellers", "Niall Kavanagh", "JEWELLERY",
+     "Main Street, Blackrock", -6.1780, 53.3015, "10:00 - 17:00",
+     "Jewellery made from sea glass and recycled silver."),
+    ("Dun Laoghaire Leather Studio", "Grace Moran", "LEATHER",
+     "George's Street, Dun Laoghaire", -6.1345, 53.2910, "10:00 - 18:00",
+     "Hand-stitched bags and journal covers."),
+    ("Dalkey Lace & Linen", "Sinead Power", "TEXTILES",
+     "Castle Street, Dalkey", -6.0995, 53.2775, "11:00 - 17:00",
+     "Carrickmacross-style lace and embroidered linen."),
+]
+
 class Command(BaseCommand):
     help = "Load HeritageConnect sample regions, routes and artisans."
 
@@ -133,7 +181,7 @@ class Command(BaseCommand):
 
         self.stdout.write("Loading HeritageConnect sample data...")
 
-        sample_names = [artisan[0] for artisan in ARTISANS]
+        sample_names = [artisan[0] for artisan in ARTISANS + MORE_ARTISANS]
         deleted_artisans, _ = (
             ArtisanLocation.objects
             .filter(owner__isnull=True, name__in=sample_names)
@@ -169,7 +217,7 @@ class Command(BaseCommand):
             )
 
         for (name, artisan, craft, address, lng, lat,
-             hours, description) in ARTISANS:
+             hours, description) in ARTISANS + MORE_ARTISANS:
 
             ArtisanLocation.objects.create(
                 name=name,
@@ -196,7 +244,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Done: {CulturalRegion.objects.count()} regions, "
             f"{HeritageRoute.objects.count()} routes, "
-            f"{len(ARTISANS)} sample artisans "
+            f"{len(ARTISANS + MORE_ARTISANS)} sample artisans "
             f"(replaced {deleted_artisans} old sample rows), "
             f"{relinked} other artisans kept and re-linked."
         ))

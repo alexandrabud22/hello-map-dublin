@@ -12,6 +12,9 @@ class MapManager {
         // Set by app.js: what to do when the map is tapped / 📍 is pressed.
         this.onMapClick = null;
         this.onLocate = null;
+        // Set by app.js: a workshop was chosen on the map (popup opened).
+        this.onSelectArtisan = null;
+        this.activeId = null;
     }
 
     initialize() {
@@ -57,6 +60,12 @@ class MapManager {
         // Heritage places: a quiet layer of small ink dots (like the website).
         this.heritageLayer = L.layerGroup().addTo(this.map);
 
+        // Walking directions to a workshop.
+        this.directionsLayer = L.layerGroup().addTo(this.map);
+
+        // Blue "you are here" dot used by the Nearby alerts.
+        this.userLayer = L.layerGroup().addTo(this.map);
+
         // "✕ Hide heritage sites" button, only shown while places are shown.
         const HideControl = L.Control.extend({
             options: { position: "bottomleft" },
@@ -91,18 +100,6 @@ class MapManager {
         this.map.on("click", (event) => {
             if (this.onMapClick) {
                 this.onMapClick(event.latlng.lat, event.latlng.lng);
-            }
-        });
-
-        // "More details" button inside an artisan popup opens the details card.
-        // (Inline onclick is blocked by our Content Security Policy, so the
-        // click is connected here when the popup opens.)
-        this.map.on("popupopen", (event) => {
-            const button = event.popup.getElement().querySelector(".popup-more");
-            if (button) {
-                button.addEventListener("click", () => {
-                    app.openDetails(Number(button.dataset.id));
-                });
             }
         });
 
@@ -160,12 +157,62 @@ class MapManager {
             const marker = L.marker([lat, lng], {
                 icon: craftIcon(feature.properties.craft_type),
                 title: feature.properties.name,
-            }).bindPopup(artisanPopup(feature));
+            });
+            // A function, so the popup (and its buttons) is built each
+            // time it opens and the "+ Trail" text is always up to date.
+            marker.bindPopup(() => artisanPopupElement(feature), this.popupOptions());
+
+            // Opening the popup highlights the marker and its card.
+            marker.on("popupopen", () => this.selectArtisan(feature.id));
+            // Clusters remove and re-add markers when zooming, so put the
+            // highlight back when the marker appears again.
+            marker.on("add", () => this.highlightMarker(marker, feature.id === this.activeId));
 
             this.artisansLayer.addLayer(marker);
             this.markersById[feature.id] = marker;
             marker.feature = feature; // used by the cluster list
         }
+    }
+
+    // Popup size that fits a phone: never wider than the map minus a
+    // margin, and kept clear of the zoom buttons when it pans.
+    popupOptions() {
+        const mapWidth = this.map.getSize().x;
+        return {
+            maxWidth: Math.min(260, mapWidth - 70),
+            minWidth: Math.min(180, mapWidth - 90),
+            // Top: keep clear of the "Tap the map…" hint. Bottom: the status.
+            autoPanPaddingTopLeft: [50, 70],
+            autoPanPaddingBottomRight: [20, 70],
+        };
+    }
+
+    selectArtisan(id) {
+        this.setActiveMarker(id);
+        if (this.onSelectArtisan) {
+            this.onSelectArtisan(id);
+        }
+    }
+
+    // Only one highlighted marker at a time.
+    setActiveMarker(id) {
+        const old = this.markersById[this.activeId];
+        if (old) {
+            this.highlightMarker(old, false);
+        }
+        this.activeId = id;
+        const marker = this.markersById[id];
+        if (marker) {
+            this.highlightMarker(marker, true);
+        }
+    }
+
+    highlightMarker(marker, on) {
+        const element = marker.getElement();
+        if (element) {
+            element.classList.toggle("is-active", on);
+        }
+        marker.setZIndexOffset(on ? 1000 : 0);
     }
 
     // Marker for the chosen search point (map tap or GPS).
@@ -209,10 +256,111 @@ class MapManager {
         this.clearHeritage();
     }
 
+    // Moving "you are here" dot (Nearby alerts / geofencing).
+    showUserPosition(lat, lng, accuracy) {
+        this.userLayer.clearLayers();
+        L.circle([lat, lng], {
+            radius: accuracy || 0,
+            color: "#2f6f8f",
+            weight: 1,
+            fillOpacity: 0.1,
+            interactive: false,
+        }).addTo(this.userLayer);
+        L.circleMarker([lat, lng], {
+            radius: 7,
+            color: "#fff",
+            weight: 3,
+            fillColor: "#2f6f8f",
+            fillOpacity: 1,
+        }).addTo(this.userLayer);
+    }
+
+    clearUserPosition() {
+        this.userLayer.clearLayers();
+    }
+
     // Remove the heritage circle and dots, and hide the button again.
     clearHeritage() {
         this.heritageLayer.clearLayers();
+        this.directionsLayer.clearLayers();
         this.heritageHideButton.hidden = true;
+    }
+
+    // Walking route (GeoJSON line) from the start point to a workshop.
+    // A dashed line means "straight line" (no route service).
+    showDirections(route, startLat, startLng) {
+        this.heritageLayer.clearLayers();
+        this.directionsLayer.clearLayers();
+
+        L.geoJSON(route, { style: { color: "#fff", weight: 8, opacity: 0.9 } })
+            .addTo(this.directionsLayer);
+        const line = L.geoJSON(route, {
+            style: {
+                color: "#2f6f8f",
+                weight: 5,
+                dashArray: route.properties.straight_line ? "6 8" : null,
+            },
+        }).addTo(this.directionsLayer);
+
+        L.circleMarker([startLat, startLng], {
+            radius: 7,
+            color: "#fff",
+            weight: 3,
+            fillColor: "#2f6f8f",
+            fillOpacity: 1,
+        }).addTo(this.directionsLayer);
+
+        this.map.fitBounds(line.getBounds(), { padding: [30, 30], maxZoom: 17 });
+
+        this.heritageHideButton.textContent = "✕ Clear directions";
+        this.heritageHideButton.hidden = false;
+    }
+
+    // Craft trail: blue walking line (dashed if straight lines) and a
+    // numbered badge next to every workshop, like the website.
+    showTrail(trail, hasStart) {
+        this.map.closePopup();
+        this.heritageLayer.clearLayers();
+        this.directionsLayer.clearLayers();
+
+        L.geoJSON(trail, { style: { color: "#fff", weight: 8, opacity: 0.9 } })
+            .addTo(this.directionsLayer);
+        const line = L.geoJSON(trail, {
+            style: {
+                color: "#2f6f8f",
+                weight: 5,
+                dashArray: trail.properties.straight_line ? "6 8" : null,
+            },
+        }).addTo(this.directionsLayer);
+
+        for (const stop of trail.properties.stops) {
+            L.marker([stop.lat, stop.lng], {
+                icon: trailStopIcon(stop.order),
+                zIndexOffset: 2000,
+                interactive: false,
+            }).addTo(this.directionsLayer);
+        }
+
+        if (hasStart) {
+            const start = trail.properties.start;
+            L.circleMarker([start.lat, start.lng], {
+                radius: 7,
+                color: "#fff",
+                weight: 3,
+                fillColor: "#2f6f8f",
+                fillOpacity: 1,
+            }).addTo(this.directionsLayer);
+        }
+
+        // Extra room at the top for the hint and the numbered badges.
+        this.map.fitBounds(line.getBounds(), {
+            paddingTopLeft: [60, 90],
+            paddingBottomRight: [40, 70],
+            maxZoom: 17,
+        });
+
+        this.heritageHideButton.textContent = "✕ Clear trail";
+        this.heritageHideButton.hidden = false;
     }
 
     // Small ink dots for the OpenStreetMap heritage places (like the
@@ -256,20 +404,29 @@ class MapManager {
 
     // Zoom to a workshop and open its popup. At zoom 17 there are no
     // clusters, so the popup is opened at the workshop's position.
+    // Opens the marker's own popup (not a copy), so the pin stays
+    // visible under it and gets highlighted.
     focusArtisan(id) {
         const marker = this.markersById[id];
         if (!marker) {
             return;
         }
-        this.map.setView(marker.getLatLng(), 17);
-        this.openArtisanPopup(marker);
+        this.map.setView(marker.getLatLng(), 17, { animate: false });
+        // If the marker is still inside a cluster, wait until it is shown.
+        if (this.artisansLayer.zoomToShowLayer) {
+            this.artisansLayer.zoomToShowLayer(marker, () => marker.openPopup());
+        } else {
+            marker.openPopup();
+        }
     }
 
+    // Used by the cluster list (workshops on almost the same spot).
     openArtisanPopup(marker) {
-        L.popup()
+        L.popup(this.popupOptions())
             .setLatLng(marker.getLatLng())
-            .setContent(artisanPopup(marker.feature))
+            .setContent(artisanPopupElement(marker.feature))
             .openOn(this.map);
+        this.selectArtisan(marker.feature.id);
     }
 
     // Tapping a cluster: zoom in until the pins separate. If the workshops
@@ -331,25 +488,68 @@ function craftIcon(craftType) {
     });
 }
 
-function artisanPopup(feature) {
+// Artisan popup built as an element (not an HTML string), so the
+// buttons can get click listeners. Inline onclick is blocked by our
+// Content Security Policy.
+function artisanPopupElement(feature) {
     const p = feature.properties;
     const craft = CONFIG.CRAFTS[p.craft_type] || CONFIG.CRAFTS.OTHER;
-    return (
-        `<div class="popup">` +
-        `<div class="popup-craft">${escapeHtml(craft.label)}</div>` +
-        `<strong>${escapeHtml(p.name)}</strong><br>` +
-        `${escapeHtml(p.artisan_name)}<br>` +
-        `<small>${escapeHtml(p.address)}</small>` +
-        `<br><button class="popup-more" type="button" data-id="${escapeHtml(feature.id)}">` +
-        `More details</button>` +
-        `</div>`
-    );
+    const inTrail = app.trailIds.includes(feature.id);
+
+    const box = document.createElement("div");
+    box.className = "popup";
+    box.innerHTML =
+        `<div class="popup-craft">${craft.icon} ${escapeHtml(craft.label)}</div>` +
+        `<strong>${escapeHtml(p.name)}</strong>` +
+        `<div class="popup-line">${escapeHtml(p.artisan_name)}</div>` +
+        `<div class="popup-line popup-address">${escapeHtml(p.address)}</div>` +
+        `<div class="popup-buttons">` +
+        `<button class="popup-more" type="button">Details</button>` +
+        `<button class="popup-trail${inTrail ? " in-trail" : ""}" type="button">` +
+        `${inTrail ? "✓ In trail" : "+ Trail"}</button>` +
+        `<button class="popup-list" type="button">List ↓</button>` +
+        `</div>`;
+
+    box.querySelector(".popup-more").addEventListener("click", () => app.openDetails(feature.id));
+    box.querySelector(".popup-list").addEventListener("click", () => app.showCardInList(feature.id));
+    box.querySelector(".popup-trail").addEventListener("click", (event) => {
+        app.toggleTrailStop(feature.id);
+        const added = app.trailIds.includes(feature.id);
+        event.target.classList.toggle("in-trail", added);
+        event.target.textContent = added ? "✓ In trail" : "+ Trail";
+    });
+
+    // Taps inside the popup must not reach the map (that would move
+    // the search point).
+    L.DomEvent.disableClickPropagation(box);
+    return box;
+}
+
+// Blue numbered badge next to a trail stop (offset so the craft pin
+// underneath can still be seen).
+function trailStopIcon(number) {
+    return L.divIcon({
+        className: "trail-stop-marker",
+        html: `<span>${number}</span>`,
+        iconSize: [24, 24],
+        iconAnchor: [-6, 44],
+    });
 }
 
 // 450 -> "450 m", 1500 -> "1.5 km"
 function formatMetres(metres) {
     const value = Number(metres);
     return value < 1000 ? `${Math.round(value)} m` : `${(value / 1000).toFixed(1)} km`;
+}
+
+// 45 -> "45 min", 125 -> "2 h 5 min"
+function formatMinutes(minutes) {
+    const value = Math.round(Number(minutes));
+    if (value < 60) {
+        return `${value} min`;
+    }
+    const rest = value % 60;
+    return `${Math.floor(value / 60)} h${rest ? ` ${rest} min` : ""}`;
 }
 
 // Treat names from the API as text, never as HTML.

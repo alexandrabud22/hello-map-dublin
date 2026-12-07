@@ -22,7 +22,14 @@ const CONFIG = {
         ME: "/api/v1/auth/me/",
         // OpenStreetMap heritage places, saved in PostGIS by Django.
         HERITAGE_NEARBY: "/api/v1/heritage-sites/nearby/",
+        // Walking route to a workshop: /api/v1/artisans/<id>/directions/
+        DIRECTIONS: (id) => `/api/v1/artisans/${id}/directions/`,
+        // Craft trail: walking route through 2 to 6 workshops.
+        TRAIL: "/api/v1/artisans/trail/",
     },
+
+    // Same limit as the API (MAX_TRAIL_STOPS in views.py).
+    MAX_TRAIL_STOPS: 6,
 
     MAP: {
         DEFAULT_CENTER: [53.3498, -6.2603], // Dublin
@@ -42,6 +49,13 @@ const CONFIG = {
         USERNAME_KEY: "hc_username",
         // One saved answer per place and radius, e.g. hc_heritage_53.3450_-6.2650_500
         HERITAGE_PREFIX: "hc_heritage_",
+    },
+
+    // Geofencing: alert inside 150 m; the user must walk 250 m away
+    // before the same workshop can alert again.
+    GEOFENCE: {
+        ENTER_M: 150,
+        EXIT_M: 250,
     },
 
     // Dark ink, the same as the website's heritage sites.

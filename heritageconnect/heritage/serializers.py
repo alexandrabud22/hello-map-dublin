@@ -59,7 +59,7 @@ class CulturalRegionSerializer(GeoFeatureModelSerializer):
             "updated_at",
         )
 
-    def get_artisan_count(self, obj):
+    def get_artisan_count(self, obj) -> int:
         # Use the count from the list query when it is there.
         if hasattr(obj, "num_artisans"):
             return obj.num_artisans
@@ -88,12 +88,14 @@ class ArtisanLocationSerializer(GeoFeatureModelSerializer):
     craft_type_display = serializers.CharField(
         source="get_craft_type_display", read_only=True
     )
-    region_name = serializers.CharField(
-        source="region.name", read_only=True, default=None
-    )
-    owner_username = serializers.CharField(
-        source="owner.username", read_only=True, default=None
-    )
+    # Method fields (not source="region.name") because a workshop can have
+    # no region or no owner. With source=..., an edit (PATCH) of such a
+    # workshop crashed with a 500 error (DRF skips the default on PATCH).
+    region_name = serializers.SerializerMethodField()
+    owner_username = serializers.SerializerMethodField()
+
+    # Heritage places within 500 m, counted by PostGIS (see analytics.py).
+    heritage_nearby = serializers.SerializerMethodField()
 
     class Meta:
         model = ArtisanLocation
@@ -113,11 +115,23 @@ class ArtisanLocationSerializer(GeoFeatureModelSerializer):
             "opening_hours",
             "region",
             "region_name",
+            "heritage_nearby",
             "created_at",
             "updated_at",
         )
         # The user cannot change ownership through the form.
         read_only_fields = ("owner", "created_at", "updated_at")
+
+    # The "-> str | None" type hints tell Swagger what these fields contain.
+    def get_region_name(self, obj) -> str | None:
+        return obj.region.name if obj.region else None
+
+    def get_owner_username(self, obj) -> str | None:
+        return obj.owner.username if obj.owner else None
+
+    def get_heritage_nearby(self, obj) -> int | None:
+        # Only lists from the API view have this number (it is an annotation).
+        return getattr(obj, "heritage_nearby", None)
 
     def validate_name(self, value):
         return validate_not_blank(value, "Workshop name")
@@ -217,6 +231,6 @@ class HeritageSiteSerializer(GeoFeatureModelSerializer):
         )
         read_only_fields = fields
 
-    def get_osm_url(self, obj):
+    def get_osm_url(self, obj) -> str:
         # Link back to the place on openstreetmap.org (credit to OSM).
         return f"https://www.openstreetmap.org/{obj.osm_type}/{obj.osm_id}"

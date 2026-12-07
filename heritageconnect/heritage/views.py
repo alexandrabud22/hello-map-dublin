@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 
 from django.contrib.gis.db.models import GeometryField
@@ -35,7 +36,18 @@ from .models import (
     HeritageRoute,
     HeritageSite,
 )
+from .analytics import (
+    heritage_sites_near_artisan,
+    region_statistics,
+    route_metres_inside,
+)
 from .overpass import ensure_sites_near
+from .routing import (
+    WALKING_METRES_PER_MINUTE,
+    RoutingError,
+    walking_route,
+    walking_route_via,
+)
 from .permissions import IsOwnerOrReadOnly, IsStaffOrReadOnly
 from .serializers import (
     ArtisanLocationSerializer,
@@ -43,6 +55,8 @@ from .serializers import (
     HeritageRouteSerializer,
     HeritageSiteSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 # Django has no built-in ST_Buffer function, so this small class adds it.
 # Buffer(geometry, distance) draws an area around a shape, in the shape's units.
@@ -61,6 +75,13 @@ DEFAULT_HERITAGE_RADIUS_M = 500
 MIN_HERITAGE_RADIUS_M = 100
 MAX_HERITAGE_RADIUS_M = 2000
 MAX_HERITAGE_RESULTS = 50
+
+# Walking directions: no walking routes longer than this.
+MAX_WALK_KM = 20
+
+# Craft trail: how many makers one walking trail can visit.
+MIN_TRAIL_STOPS = 2
+MAX_TRAIL_STOPS = 6
 
 # Read a number from the URL and check it is in the allowed range.
 def get_float_param(params, name, minimum, maximum):
@@ -134,10 +155,15 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
     queryset = (
         ArtisanLocation.objects
         .select_related("region", "owner")
+        # "Heritage score": heritage places within 500 m (see analytics.py).
+        .annotate(heritage_nearby=heritage_sites_near_artisan())
         .order_by("name")
     )
     serializer_class = ArtisanLocationSerializer
     permission_classes = [IsAuthenticatedOrReadOnly, IsOwnerOrReadOnly]
+
+    # Only "directions" sets a scope (its own rate limit, see below).
+    throttle_scope = None
 
     search_fields = [
         "name", "artisan_name", "address", "description", "craft_type",
@@ -237,6 +263,218 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
         # Same shape as the other searches, with one feature.
         return Response(feature_collection([feature], {"lat": lat, "lng": lng}))
 
+    @extend_schema(
+        parameters=[LAT_PARAM, LNG_PARAM],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
+    # Calls the OSRM routing service, so it has its own rate limit.
+    @action(
+        detail=True,
+        methods=["get"],
+        throttle_classes=[AnonRateThrottle, UserRateThrottle, ScopedRateThrottle],
+        throttle_scope="routing",
+    )
+    # GET /api/v1/artisans/{id}/directions/?lat=&lng=
+    # Walking route from the user's position (lat/lng) to this workshop.
+    def directions(self, request, pk=None):
+
+        lat, lng, start = get_point_from_params(request.query_params)
+
+        # ST_Distance in PostGIS: the straight-line distance in metres.
+        artisan = (
+            self.get_queryset()
+            .annotate(straight=Distance("location", start))
+            .get(pk=self.get_object().pk)
+        )
+        straight_m = artisan.straight.m
+
+        if straight_m > MAX_WALK_KM * 1000:
+            raise ValidationError(
+                {"lat": f"You are more than {MAX_WALK_KM} km away. Too far to walk!"}
+            )
+
+        end_lng, end_lat = artisan.location.x, artisan.location.y
+
+        try:
+            route = walking_route(lat, lng, end_lat, end_lng)
+            straight_line = False
+        except RoutingError as error:
+            # OSRM is down: still give a line and an estimate.
+            logger.warning("OSRM request failed: %s", error)
+            route = {
+                "coordinates": [[lng, lat], [end_lng, end_lat]],
+                "distance_m": round(straight_m),
+                "duration_min": max(1, round(straight_m / WALKING_METRES_PER_MINUTE)),
+            }
+            straight_line = True
+
+        # A GeoJSON Feature, so Leaflet can draw it with L.geoJSON().
+        return Response({
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": route["coordinates"]},
+            "properties": {
+                "artisan_id": artisan.id,
+                "artisan_name": artisan.name,
+                "distance_m": route["distance_m"],
+                "duration_min": route["duration_min"],
+                # True when OSRM was not available (line "as the crow flies").
+                "straight_line": straight_line,
+                "source": "© OpenStreetMap contributors, OSRM (FOSSGIS)",
+            },
+        })
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "ids", OpenApiTypes.STR, OpenApiParameter.QUERY, required=True,
+                description=(
+                    f"Artisan ids separated by commas "
+                    f"({MIN_TRAIL_STOPS} to {MAX_TRAIL_STOPS}), e.g. 3,7,12"
+                ),
+            ),
+            OpenApiParameter(
+                "lat", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
+                description="Optional start latitude (otherwise the trail starts at the first maker)",
+            ),
+            OpenApiParameter(
+                "lng", OpenApiTypes.FLOAT, OpenApiParameter.QUERY,
+                description="Optional start longitude",
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
+    @action(
+        detail=False,
+        methods=["get"],
+        throttle_classes=[AnonRateThrottle, UserRateThrottle, ScopedRateThrottle],
+        throttle_scope="routing",
+    )
+    # GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=
+    # Craft trail: one walking route that visits several makers.
+    # 1. PostGIS puts the makers in order: from the start, always walk to the
+    #    nearest maker not visited yet (ORDER BY ST_Distance).
+    # 2. OSRM draws one walking route through all of them, in that order.
+    def trail(self, request):
+
+        # --- Which makers? ---
+        raw_ids = request.query_params.get("ids", "")
+        try:
+            ids = [int(value) for value in raw_ids.split(",") if value.strip()]
+        except ValueError:
+            raise ValidationError({"ids": "'ids' must be numbers separated by commas."})
+
+        ids = list(dict.fromkeys(ids))  # the same maker only once
+        if not MIN_TRAIL_STOPS <= len(ids) <= MAX_TRAIL_STOPS:
+            raise ValidationError({
+                "ids": f"Choose between {MIN_TRAIL_STOPS} and {MAX_TRAIL_STOPS} makers."
+            })
+
+        if ArtisanLocation.objects.filter(id__in=ids).count() != len(ids):
+            raise NotFound("One or more of these makers were not found.")
+
+        # --- Where does the trail start? ---
+        has_start_point = bool(
+            request.query_params.get("lat") or request.query_params.get("lng")
+        )
+        if has_start_point:
+            lat, lng, start = get_point_from_params(request.query_params)
+            stops = []
+            remaining = ids
+        else:
+            # No start point: start at the first maker chosen.
+            first = ArtisanLocation.objects.get(id=ids[0])
+            start = first.location
+            lat, lng = start.y, start.x
+            stops = [first]
+            remaining = ids[1:]
+
+        # --- Nearest maker next, measured by PostGIS ---
+        current = start
+        straight_legs = []
+        remaining = list(remaining)
+
+        while remaining:
+            nearest = (
+                ArtisanLocation.objects
+                .filter(id__in=remaining)
+                .annotate(distance=Distance("location", current))
+                .order_by("distance")
+                .first()
+            )
+            if nearest.distance.km > MAX_WALK_KM:
+                raise ValidationError(
+                    {"ids": f"{nearest.name} is more than {MAX_WALK_KM} km from the last stop."}
+                )
+            stops.append(nearest)
+            straight_legs.append(nearest.distance.m)
+            remaining.remove(nearest.id)
+            current = nearest.location
+
+        # The points the walk goes through, as (lat, lng).
+        points = [(lat, lng)] if has_start_point else []
+        points += [(stop.location.y, stop.location.x) for stop in stops]
+
+        # --- One walking route through all the stops ---
+        try:
+            route = walking_route_via(points)
+            straight_line = False
+            legs = route["legs"]
+        except RoutingError as error:
+            # OSRM is down: straight lines between the stops instead.
+            logger.warning("OSRM request failed: %s", error)
+            legs = [
+                {
+                    "distance_m": round(metres),
+                    "duration_min": max(1, round(metres / WALKING_METRES_PER_MINUTE)),
+                }
+                for metres in straight_legs
+            ]
+            route = {
+                "coordinates": [[point_lng, point_lat] for point_lat, point_lng in points],
+                "distance_m": sum(leg["distance_m"] for leg in legs),
+                "duration_min": sum(leg["duration_min"] for leg in legs),
+            }
+            straight_line = True
+
+        # Without a start point the first stop has no walk before it.
+        if len(legs) < len(stops):
+            legs = [None] + legs
+
+        stop_list = []
+        for number, (stop, leg) in enumerate(zip(stops, legs), start=1):
+            stop_list.append({
+                "order": number,
+                "id": stop.id,
+                "name": stop.name,
+                "craft_type": stop.craft_type,
+                "craft_type_display": stop.get_craft_type_display(),
+                "lat": stop.location.y,
+                "lng": stop.location.x,
+                "leg_distance_m": leg["distance_m"] if leg else 0,
+                "leg_duration_min": leg["duration_min"] if leg else 0,
+            })
+
+        return Response({
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": route["coordinates"]},
+            "properties": {
+                "distance_m": route["distance_m"],
+                "duration_min": route["duration_min"],
+                "straight_line": straight_line,
+                "start": {"lat": lat, "lng": lng},
+                "stops": stop_list,
+                "source": "© OpenStreetMap contributors, OSRM (FOSSGIS)",
+            },
+        })
+
 class CulturalRegionViewSet(viewsets.ModelViewSet):
 
     # Count the artisans in the same query instead of one query per region.
@@ -306,6 +544,35 @@ class CulturalRegionViewSet(viewsets.ModelViewSet):
                 {"region_id": region.id, "region_name": region.name},
             )
         )
+
+    @extend_schema(parameters=[], responses={200: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["get"])
+    # GET /api/v1/regions/stats/
+    # Spatial analytics for every region, calculated by PostGIS
+    # (see analytics.py): area, artisans, density, heritage, routes.
+    def stats(self, request):
+
+        results = []
+        for region in region_statistics():
+            area_km2 = region.area.sq_km
+            results.append({
+                "id": region.id,
+                "name": region.name,
+                "region_type": region.region_type,
+                "area_km2": round(area_km2, 2),
+                "artisans": region.num_artisans,
+                "artisans_per_km2": (
+                    round(region.num_artisans / area_km2, 1) if area_km2 else 0
+                ),
+                "heritage_sites": region.heritage_count,
+                "route_km": round(route_metres_inside(region) / 1000, 2),
+                "top_craft": region.top_craft,
+                "top_craft_display": dict(ArtisanLocation.CRAFT_TYPES).get(
+                    region.top_craft
+                ),
+            })
+
+        return Response({"count": len(results), "results": results})
 
 class HeritageRouteViewSet(viewsets.ModelViewSet):
 

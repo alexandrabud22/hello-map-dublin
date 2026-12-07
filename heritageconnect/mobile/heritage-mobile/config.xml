@@ -30,5 +30,10 @@
         <icon density="xxhdpi" src="www/res/icon/android/xxhdpi.png" />
         <icon density="xxxhdpi" src="www/res/icon/android/xxxhdpi.png" />
         <allow-intent href="market:*" />
+
+        <!-- Lets the Nearby alerts make the phone vibrate. -->
+        <config-file parent="/manifest" target="AndroidManifest.xml">
+            <uses-permission android:name="android.permission.VIBRATE" />
+        </config-file>
     </platform>
 </widget>

@@ -12,6 +12,11 @@ class HeritageApp {
         this.searchPoint = null;
         this.searchResults = null;
         this.searchLabel = "";
+
+        // Craft trail: ids of the chosen workshops (2 to 6).
+        this.trailIds = [];
+        // Workshop highlighted on the map and in the list.
+        this.activeId = null;
     }
 
     async init() {
@@ -24,6 +29,7 @@ class HeritageApp {
         mapManager.initialize();
         mapManager.onMapClick = (lat, lng) => this.setSearchPoint(lat, lng, "Search location selected");
         mapManager.onLocate = () => this.useMyLocation();
+        mapManager.onSelectArtisan = (id) => this.setActiveCard(id);
 
         this.fillCraftOptions();
         this.bindEvents();
@@ -45,6 +51,14 @@ class HeritageApp {
         byId("nearbyBtn").addEventListener("click", () => this.searchNearby());
         byId("nearestBtn").addEventListener("click", () => this.findNearest());
         byId("heritageBtn").addEventListener("click", () => this.heritageNearMe());
+        byId("alertsBtn").addEventListener("click", () => this.toggleAlerts());
+        byId("geofenceClose").addEventListener("click", () => this.hideAlert());
+        byId("geofenceView").addEventListener("click", () => {
+            this.hideAlert();
+            if (this.alertArtisanId) {
+                this.openDetails(this.alertArtisanId);
+            }
+        });
         byId("clearSearchBtn").addEventListener("click", () => this.clearSearch());
 
         byId("reloadBtn").addEventListener("click", () => this.loadData());
@@ -52,11 +66,45 @@ class HeritageApp {
         byId("addBtn").addEventListener("click", () => this.openAddForm());
         byId("panelClose").addEventListener("click", () => closePanel());
 
-        // One click listener per list (event delegation).
+        // One click listener per list (event delegation). Each card has
+        // three buttons: the card itself, "📍 Map" and "+ Trail".
         byId("results").addEventListener("click", (event) => {
             const card = event.target.closest(".result-item");
-            if (card) {
-                this.openDetails(Number(card.dataset.id));
+            if (!card) {
+                return;
+            }
+            const id = Number(card.dataset.id);
+            if (event.target.closest(".card-map-btn")) {
+                this.showOnMap(id);
+            } else if (event.target.closest(".card-trail-btn")) {
+                this.toggleTrailStop(id);
+            } else if (event.target.closest(".result-main")) {
+                this.openDetails(id);
+            }
+        });
+
+        // Craft trail bar.
+        byId("planTrailBtn").addEventListener("click", () => this.planTrail());
+        byId("clearTrailBtn").addEventListener("click", () => this.clearTrail());
+        byId("trailChips").addEventListener("click", (event) => {
+            const remove = event.target.closest(".trail-chip-remove");
+            if (remove) {
+                this.toggleTrailStop(Number(remove.dataset.id));
+            }
+        });
+
+        // Android back button (Cordova) and Escape close the bottom sheet
+        // first, instead of leaving the app.
+        document.addEventListener("backbutton", () => {
+            if (!byId("panel").hidden) {
+                closePanel();
+            } else if (navigator.app && navigator.app.exitApp) {
+                navigator.app.exitApp();
+            }
+        }, false);
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !byId("panel").hidden) {
+                closePanel();
             }
         });
         byId("routeCards").addEventListener("click", (event) => {
@@ -167,7 +215,7 @@ class HeritageApp {
         document.getElementById("clearSearchBtn").hidden = !this.searchResults;
 
         document.getElementById("results").innerHTML =
-            artisans.map(artisanCard).join("") ||
+            artisans.map((f) => artisanCard(f, this)).join("") ||
             `<p class="muted">No artisans match your search.</p>`;
     }
 
@@ -337,7 +385,9 @@ class HeritageApp {
             </dl>
             <div class="details-actions">
                 <button id="showOnMapBtn" class="btn primary" type="button">Show on map</button>
+                <button id="directionsBtn" class="btn" type="button">🚶 Directions</button>
             </div>
+            <p id="directionsResult" class="directions-result" hidden></p>
             ${heritageSection("Heritage nearby")}
         `);
 
@@ -345,11 +395,197 @@ class HeritageApp {
         const [lng, lat] = feature.geometry.coordinates;
         this.connectHeritageSection(lat, lng);
 
-        document.getElementById("showOnMapBtn").addEventListener("click", () => {
-            closePanel();
-            document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
-            mapManager.focusArtisan(id);
-        });
+        document.getElementById("showOnMapBtn").addEventListener("click", () => this.showOnMap(id));
+
+        document.getElementById("directionsBtn").addEventListener("click", () =>
+            this.showDirections(feature)
+        );
+    }
+
+    // ---------- Walking directions ----------
+
+    // Walking route from the tapped point / GPS to the workshop.
+    // Online: OSRM route through our API. Offline: straight line and an
+    // estimate worked out on the phone.
+    async showDirections(feature) {
+        const result = document.getElementById("directionsResult");
+        result.hidden = false;
+        result.textContent = "Finding a walking route…";
+
+        const start = await this.getSearchPoint();
+        if (!start) {
+            result.textContent = "Tap the map or allow location to choose a start point.";
+            return;
+        }
+
+        const [endLng, endLat] = feature.geometry.coordinates;
+        let route;
+
+        try {
+            if (!network.isOnline()) {
+                throw new Error("offline");
+            }
+            const params = new URLSearchParams({ lat: start.lat, lng: start.lng });
+            route = await network.request(`${CONFIG.ENDPOINTS.DIRECTIONS(feature.id)}?${params}`);
+        } catch (error) {
+            // A server answer like "too far to walk" is shown as it is.
+            if (error.status === 400) {
+                result.textContent = error.message;
+                return;
+            }
+            const metres = distanceKm(start.lat, start.lng, endLat, endLng) * 1000;
+            route = {
+                type: "Feature",
+                geometry: { type: "LineString", coordinates: [[start.lng, start.lat], [endLng, endLat]] },
+                properties: {
+                    distance_m: Math.round(metres),
+                    duration_min: Math.max(1, Math.round(metres / 80)),
+                    straight_line: true,
+                },
+            };
+        }
+
+        const p = route.properties;
+        result.innerHTML =
+            `🚶 <strong>${formatMetres(p.distance_m)}</strong> · <strong>${formatMinutes(p.duration_min)}</strong> walk` +
+            (p.straight_line ? " <span>(straight line, no route service)</span>" : "");
+
+        mapManager.showDirections(route, start.lat, start.lng);
+        setStatus(`Walking route to ${feature.properties.name}: ${formatMetres(p.distance_m)}, ${formatMinutes(p.duration_min)}`);
+    }
+
+    // ---------- Card <-> map link ----------
+
+    // "📍 Map" on a card: scroll up to the map and open the marker.
+    showOnMap(id) {
+        closePanel();
+        document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
+        mapManager.focusArtisan(id);
+    }
+
+    // A marker was chosen on the map: highlight its card in the list.
+    setActiveCard(id) {
+        this.activeId = id;
+        for (const card of document.querySelectorAll(".result-item")) {
+            card.classList.toggle("is-active", Number(card.dataset.id) === id);
+        }
+    }
+
+    // "List ↓" in a popup: scroll down to the matching card.
+    showCardInList(id) {
+        const card = document.querySelector(`.result-item[data-id="${id}"]`);
+        if (!card) {
+            setStatus("This maker is hidden by the filters.");
+            return;
+        }
+        this.setActiveCard(id);
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.querySelector(".result-main").focus({ preventScroll: true });
+    }
+
+    // ---------- Craft trail ----------
+
+    // "+ Trail" on a card or in a popup adds or removes a workshop.
+    toggleTrailStop(id) {
+        if (this.trailIds.includes(id)) {
+            this.trailIds = this.trailIds.filter((stopId) => stopId !== id);
+        } else if (this.trailIds.length >= CONFIG.MAX_TRAIL_STOPS) {
+            setStatus(`A trail can have up to ${CONFIG.MAX_TRAIL_STOPS} makers.`);
+            return;
+        } else {
+            this.trailIds.push(id);
+        }
+        // The old route is out of date now.
+        document.getElementById("trailResult").innerHTML = "";
+        this.renderTrailBar();
+    }
+
+    renderTrailBar() {
+        const count = this.trailIds.length;
+        document.getElementById("trailBar").hidden = count === 0;
+        document.getElementById("trailCount").textContent =
+            `${count} of ${CONFIG.MAX_TRAIL_STOPS} makers` + (count < 2 ? " · add at least 2" : "");
+        document.getElementById("planTrailBtn").disabled = count < 2;
+
+        document.getElementById("trailChips").innerHTML = this.trailIds.map((id) => {
+            const feature = this.artisans.find((f) => f.id === id);
+            const name = feature ? feature.properties.name : `Maker ${id}`;
+            return (
+                `<li>${escapeHtml(name)}` +
+                `<button class="trail-chip-remove" type="button" data-id="${id}" ` +
+                `aria-label="Remove ${escapeHtml(name)} from the trail">✕</button></li>`
+            );
+        }).join("");
+
+        // Update the "+ Trail" buttons on the cards without redrawing them.
+        for (const button of document.querySelectorAll(".card-trail-btn")) {
+            const added = this.trailIds.includes(Number(button.closest(".result-item").dataset.id));
+            button.classList.toggle("in-trail", added);
+            button.textContent = added ? "✓ In trail" : "+ Trail";
+            button.setAttribute("aria-pressed", String(added));
+        }
+    }
+
+    // Online: Django orders the stops (nearest next, PostGIS) and asks
+    // OSRM for the walking route. Offline: the same idea on the phone
+    // with straight lines.
+    async planTrail() {
+        const result = document.getElementById("trailResult");
+        result.textContent = "Planning the walking trail…";
+        const start = this.searchPoint; // optional
+
+        let trail;
+        try {
+            if (!network.isOnline()) {
+                throw new Error("offline");
+            }
+            const params = new URLSearchParams({ ids: this.trailIds.join(",") });
+            if (start) {
+                params.set("lat", start.lat);
+                params.set("lng", start.lng);
+            }
+            trail = await network.request(`${CONFIG.ENDPOINTS.TRAIL}?${params}`);
+        } catch (error) {
+            // A real answer from the API (e.g. "too far to walk") is shown.
+            if (error.status === 400 || error.status === 404) {
+                result.textContent = error.message;
+                return;
+            }
+            trail = trailOffline(this.trailIds.map((id) =>
+                this.artisans.find((f) => f.id === id)).filter(Boolean), start);
+        }
+
+        const t = trail.properties;
+        mapManager.showTrail(trail, Boolean(start));
+
+        result.innerHTML = `
+            <p class="trail-total">
+                🚶 <strong>${formatMetres(t.distance_m)}</strong> ·
+                <strong>${formatMinutes(t.duration_min)}</strong> walk, ${t.stops.length} makers
+                ${t.straight_line ? "<span>(straight lines, no route service)</span>" : ""}
+            </p>
+            <ol class="trail-stops">
+                ${t.stops.map((stop) => `
+                    <li>
+                        <strong>${escapeHtml(stop.name)}</strong>
+                        <span>${escapeHtml(stop.craft_type_display)}
+                        ${stop.leg_distance_m
+                            ? `· ${formatMetres(stop.leg_distance_m)}, ${formatMinutes(stop.leg_duration_min)}`
+                            : "· start here"}</span>
+                    </li>
+                `).join("")}
+            </ol>
+        `;
+
+        setStatus(`Craft trail: ${formatMetres(t.distance_m)}, ${formatMinutes(t.duration_min)}`);
+        document.getElementById("explore").scrollIntoView({ behavior: "smooth" });
+    }
+
+    clearTrail() {
+        this.trailIds = [];
+        document.getElementById("trailResult").innerHTML = "";
+        mapManager.clearHeritage(); // removes the drawn route as well
+        this.renderTrailBar();
     }
 
     // ---------- Heritage nearby (OpenStreetMap places) ----------
@@ -429,6 +665,62 @@ class HeritageApp {
                 `<li class="muted">OpenStreetMap is busy, showing saved places only.</li>`);
         }
         setStatus(`${features.length} heritage sites within ${formatMetres(radius)}`);
+    }
+
+    // ---------- Nearby alerts (geofencing) ----------
+
+    toggleAlerts() {
+        const button = document.getElementById("alertsBtn");
+
+        if (geofence.isOn()) {
+            geofence.stop();
+            mapManager.clearUserPosition();
+            this.hideAlert();
+            setStatus("Nearby alerts off");
+        } else {
+            // The geofence checks the artisans saved on the phone.
+            geofence.getArtisans = () => this.artisans;
+            geofence.onMove = (lat, lng, accuracy) =>
+                mapManager.showUserPosition(lat, lng, accuracy);
+            geofence.onEnter = (feature, metres) => this.showAlert(feature, metres);
+            geofence.onError = (error) => setStatus(locationErrorMessage(error));
+
+            try {
+                geofence.start();
+                setStatus(`Nearby alerts on: you will be told within ${CONFIG.GEOFENCE.ENTER_M} m of a workshop`);
+            } catch (error) {
+                setStatus(error.message);
+                return;
+            }
+        }
+
+        const on = geofence.isOn();
+        button.setAttribute("aria-pressed", String(on));
+        button.classList.toggle("on", on);
+        button.innerHTML = `🔔 Nearby alerts: <strong>${on ? "On" : "Off"}</strong>`;
+    }
+
+    showAlert(feature, metres) {
+        const p = feature.properties;
+        const craft = CONFIG.CRAFTS[p.craft_type] || CONFIG.CRAFTS.OTHER;
+        const openText = openNowText(p.opening_hours);
+
+        this.alertArtisanId = feature.id;
+        document.getElementById("geofenceText").innerHTML = `
+            <strong>${craft.icon} You're ${Math.round(metres)} m from ${escapeHtml(p.name)}</strong>
+            <span>${escapeHtml(craft.label)} by ${escapeHtml(p.artisan_name)}${openText ? " · " + escapeHtml(openText) : ""}</span>
+        `;
+        document.getElementById("geofenceToast").hidden = false;
+
+        // Short double buzz (needs the VIBRATE permission, see config.xml).
+        if (navigator.vibrate) {
+            navigator.vibrate([200, 100, 200]);
+        }
+        setStatus(`Near ${p.name}`);
+    }
+
+    hideAlert() {
+        document.getElementById("geofenceToast").hidden = true;
     }
 
     // ---------- Add artisan ----------
@@ -590,19 +882,34 @@ class HeritageApp {
 // ---------- Small helpers ----------
 
 // Card in the artisan list (same content as the website's result cards).
-function artisanCard(f) {
+// The card is an <article> with three buttons inside (a button cannot
+// hold other buttons): open details, show on the map, add to the trail.
+function artisanCard(f, state) {
     const p = f.properties;
     const craft = CONFIG.CRAFTS[p.craft_type] || CONFIG.CRAFTS.OTHER;
+    const inTrail = state.trailIds.includes(f.id);
+    const active = state.activeId === f.id;
     return (
-        `<button class="result-item" type="button" data-id="${escapeHtml(f.id)}">` +
+        `<article class="result-item${active ? " is-active" : ""}" data-id="${escapeHtml(f.id)}">` +
+        `<button class="result-main" type="button" aria-label="Details for ${escapeHtml(p.name)}">` +
         `<span class="result-craft">${craft.icon} ${escapeHtml(craft.label)}</span>` +
         `<h3>${escapeHtml(p.name)}</h3>` +
         `<p>${escapeHtml(p.artisan_name)}</p>` +
         `<p>${escapeHtml(p.address)}</p>` +
+        // Heritage score from the API: heritage places within 500 m.
+        (p.heritage_nearby
+            ? `<p class="result-heritage">🏛 ${p.heritage_nearby} heritage site${p.heritage_nearby === 1 ? "" : "s"} within 500 m</p>`
+            : "") +
+        `</button>` +
+        `<div class="card-actions">` +
         (p.distance_km !== undefined
             ? `<span class="result-distance">${Number(p.distance_km).toFixed(2)} km away</span>`
             : "") +
-        `</button>`
+        `<button class="card-map-btn" type="button">📍 Map</button>` +
+        `<button class="card-trail-btn${inTrail ? " in-trail" : ""}" type="button" aria-pressed="${inTrail}">` +
+        `${inTrail ? "✓ In trail" : "+ Trail"}</button>` +
+        `</div>` +
+        `</article>`
     );
 }
 
@@ -668,6 +975,58 @@ function nearbyOffline(artisans, lat, lng, radiusKm) {
         })
         .filter((f) => f.properties.distance_km <= radiusKm)
         .sort((a, b) => a.properties.distance_km - b.properties.distance_km);
+}
+
+// Offline craft trail: from the start (or the first maker) always walk
+// to the closest maker not visited yet, joined by straight lines.
+function trailOffline(features, start) {
+    const left = [...features];
+    let current = start || {
+        lat: left[0].geometry.coordinates[1],
+        lng: left[0].geometry.coordinates[0],
+    };
+    const coordinates = [[current.lng, current.lat]];
+    const stops = [];
+    let total = 0;
+
+    while (left.length) {
+        left.sort((a, b) =>
+            distanceKm(current.lat, current.lng, a.geometry.coordinates[1], a.geometry.coordinates[0]) -
+            distanceKm(current.lat, current.lng, b.geometry.coordinates[1], b.geometry.coordinates[0]));
+        const next = left.shift();
+        const [lng, lat] = next.geometry.coordinates;
+        const metres = distanceKm(current.lat, current.lng, lat, lng) * 1000;
+        const craft = CONFIG.CRAFTS[next.properties.craft_type] || CONFIG.CRAFTS.OTHER;
+        total += metres;
+
+        stops.push({
+            order: stops.length + 1,
+            id: next.id,
+            name: next.properties.name,
+            craft_type_display: craft.label,
+            lat,
+            lng,
+            leg_distance_m: Math.round(metres),
+            leg_duration_min: Math.round(metres / 80),
+        });
+        if (metres > 0) {
+            coordinates.push([lng, lat]);
+        }
+        current = { lat, lng };
+    }
+
+    const first = { lat: coordinates[0][1], lng: coordinates[0][0] };
+    return {
+        type: "Feature",
+        geometry: { type: "LineString", coordinates },
+        properties: {
+            distance_m: Math.round(total),
+            duration_min: Math.max(1, Math.round(total / 80)),
+            straight_line: true,
+            start: first,
+            stops,
+        },
+    };
 }
 
 function distanceKm(lat1, lng1, lat2, lng2) {

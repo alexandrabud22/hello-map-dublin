@@ -3,6 +3,8 @@
 # A phone app cannot use that cookie easily, so it logs in once with a
 # username and password, gets a token back, and sends it with every
 # request in the header:  Authorization: Token <key>
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
@@ -39,6 +41,8 @@ class LogoutTokenView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
+    # Tells Swagger there is no body and the answer is empty (204).
+    @extend_schema(request=None, responses={204: None, 401: OpenApiTypes.OBJECT})
     def post(self, request):
         request.auth.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -51,5 +55,6 @@ class CurrentUserView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 401: OpenApiTypes.OBJECT})
     def get(self, request):
         return Response({"username": request.user.username})

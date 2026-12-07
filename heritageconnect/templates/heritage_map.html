@@ -97,6 +97,10 @@
             Heritage Routes
         </a>
 
+        <a href="#insightsSection">
+            Insights
+        </a>
+
         <a href="#aboutSection">
             About
         </a>
@@ -445,6 +449,18 @@
 
                 </label>
 
+                <!-- Spatial analytics: colour the regions by a number -->
+                <label class="shade-control">
+                    Shade regions by
+                    <select id="shadeSelect">
+                        <option value="">Nothing</option>
+                        <option value="artisans_per_km2">Artisans per km²</option>
+                        <option value="heritage_sites">Heritage sites</option>
+                    </select>
+                </label>
+
+                <div id="shadeLegend" class="shade-legend" hidden></div>
+
 
             </div>
 
@@ -489,6 +505,29 @@
 
             </div>
 
+            <!-- Craft trail: pick 2-6 makers, get one walking route -->
+            <div id="trailBar" class="trail-bar" hidden>
+
+                <div class="trail-bar-head">
+                    <strong>🧭 Craft trail</strong>
+                    <span id="trailCount"></span>
+                </div>
+
+                <ul id="trailChips" class="trail-chips"></ul>
+
+                <div class="trail-actions">
+                    <button id="planTrailBtn" type="button" class="trail-plan-btn">
+                        Plan walking trail
+                    </button>
+                    <button id="clearTrailBtn" type="button" class="trail-clear-btn">
+                        Clear trail
+                    </button>
+                </div>
+
+                <div id="trailResult" class="trail-result" aria-live="polite"></div>
+
+            </div>
+
             <div id="results" aria-live="polite">
 
                 <p class="text-muted">
@@ -514,6 +553,24 @@
 
         <div id="routeCards" class="route-cards">
             <p class="text-muted">Loading routes...</p>
+        </div>
+
+    </section>
+
+    <!-- Spatial analytics, calculated by PostGIS (/api/v1/regions/stats/) -->
+    <section class="insights-section" id="insightsSection">
+
+        <div class="section-heading">
+            <h2>Region insights</h2>
+            <p>
+                Area, artisan density, heritage sites and heritage routes
+                for each cultural region, worked out by the spatial database.
+                Click a region to see it on the map.
+            </p>
+        </div>
+
+        <div id="regionStats" class="region-stats">
+            <p class="text-muted">Loading insights...</p>
         </div>
 
     </section>

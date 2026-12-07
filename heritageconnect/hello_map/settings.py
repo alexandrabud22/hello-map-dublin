@@ -206,6 +206,8 @@ REST_FRAMEWORK = {
         "login": "10/minute",
         # Heritage places search, which may call the Overpass API.
         "overpass": "30/minute",
+        # Walking directions, which call the OSRM routing service.
+        "routing": "30/minute",
     },
 }
 
