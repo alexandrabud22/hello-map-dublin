@@ -65,7 +65,7 @@ and even without internet. This is what I added:
 | Heritage nearby: real heritage places from OpenStreetMap, saved in PostGIS | [Heritage nearby](#heritage-nearby-openstreetmap--overpass-api) |
 | Walking directions to a workshop (OSRM) | [Walking directions](#walking-directions-and-region-insights), A36 |
 | Region insights and a shaded map | [Region insights](#walking-directions-and-region-insights), A37, A38 |
-| Craft trail planner that finds the shortest walking order | [Craft trail](#craft-trail-planner-and-my-trails), A35 |
+| Craft trail planner that puts the stops in the best order | [Craft trail](#craft-trail-planner-and-my-trails), A35 |
 | "My trails": saved trails for logged-in users | [Craft trail](#craft-trail-planner-and-my-trails), A39 |
 | "Sort by" for the makers, on the website and in the app | [Using the CA2 features](#using-the-ca2-features), A40 |
 
@@ -84,7 +84,7 @@ I also tidied up some CA1 parts while doing this:
   around it.
 - **Walking directions** in a popup draws a walking route from the point you picked on the map.
 - **+ Add to trail** on 2-6 makers, then **Plan my trail**, opens the **Craft Trail** page with
-  the shortest walking order. Logged-in users can save it under **My trails**.
+  the stops in the best order. Logged-in users can save it under **My trails**.
 - **Sort by** above the cards sorts the makers by name, by distance from your point,
   by distance from your last trail stop, by heritage sites nearby or by craft. I added the
   "Closest to last trail stop" option because on a phone it was hard to find which maker
@@ -99,15 +99,23 @@ best order to walk between them, not just the order you clicked them in.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in the shortest order, with each leg's distance and time |
+| `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in the shortest straight-line order, with each leg's distance and time |
 | `GET/POST /api/v1/trails/`, `DELETE /api/v1/trails/{id}/` | "My trails": the logged-in user's saved trails (login needed; users only see their own) |
 
 How it works: PostGIS measures the distance between every pair of stops (`ST_Distance`),
 then `heritage/trail_planner.py` tries every order of the makers (at most 6! = 720) and
-keeps the shortest walk, from the chosen start point or from whichever maker gives the
+keeps the shortest one, from the chosen start point or from whichever maker gives the
 shortest trail. This is a very small travelling-salesman problem, so trying every order
 is fast. OSRM then draws one walking route through all the stops in that order. If OSRM
 is down, it falls back to straight lines measured by PostGIS.
+
+One thing to be honest about: the order is chosen with straight-line distances
+from PostGIS, not with distances along the streets. So it is the order with the stops
+closest together, and OSRM then draws the real walking route for it. In the city centre
+this is nearly always the same as the shortest street route, but near the river (where
+you have to walk to a bridge) it might not be. Using OSRM's distances to choose the order
+would fix this, but it would mean many more requests to a free public server, so I kept
+PostGIS for the order.
 
 The trail is shown on its own page (`/heritage/trail/?stops=…`), so the link can be copied
 and the trail is still there after a refresh. Saved trails use the `SavedTrail` model
@@ -288,7 +296,7 @@ heritageconnect/
 │   ├── serializers.py               # GeoJSON serializers and API validation
 │   ├── views.py                     # DRF viewsets and the spatial API actions
 │   ├── analytics.py                 # region statistics (PostGIS subqueries)
-│   ├── trail_planner.py             # shortest walking order for the craft trail
+│   ├── trail_planner.py             # best order of the craft trail stops
 │   ├── routing.py                   # walking routes from OSRM (cached, with fallback)
 │   ├── overpass.py                  # OpenStreetMap heritage places (Overpass API)
 │   ├── permissions.py, auth_views.py, web_views.py
@@ -353,7 +361,8 @@ The sample workshops, four cultural regions, three routes and the demo account a
 loaded **automatically** the first time the containers start (only when the database is
 empty, so saved data is never replaced). Open [HeritageConnect](http://localhost:8000/).
 
-The sample data has 26 fictional makers. To add the 14 makers that came with CA2
+The sample data has 26 fictional makers, plus Meath Street Basketry, which belongs to the
+demo account (27 in total, the same as the live site). To add the 14 makers that came with CA2
 to a database that already has data (it never deletes anything, and can be run twice):
 
 ```bash
@@ -436,7 +445,7 @@ answers in the tests, so they never need the internet. Screenshots include
 | --- | --- |
 | **Functionality** | Live site (HTTPS) and APK; CRUD with permissions; 5 spatial searches; Heritage nearby, walking directions ([A36](docs/screenshots/A36-walking-directions-osrm.png)), region insights ([A38](docs/screenshots/A38-region-insights.png)); craft trail page ([A35](docs/screenshots/A35-craft-trail-best-order.png)) and saved trails ([A39](docs/screenshots/A39-my-saved-trails.png)); PWA offline ([A33](docs/screenshots/A33-pwa-offline.png), [A34](docs/screenshots/A34-pwa-azure-offline.png)); Cordova app with "Sort by" ([A40](docs/screenshots/A40-app-sort-by.png)) and the craft trail on the phone ([A42](docs/screenshots/A42-app-trail-map.png)), see [mobile/README.md](mobile/README.md) |
 | **Elegance** | RESTful DRF viewsets and actions (`heritage/views.py`); external services behind our own API (`overpass.py`, `routing.py`); Docker stack with health checks, internal network and HTTPS ([A31](docs/screenshots/A31-https-hsts-redirect.png), [A32](docs/screenshots/A32-azure-live-https.png)); GiST indexes ([A29](docs/screenshots/A29-spatial-index-query-plans.png)) |
-| **Innovation** | Craft trail planner: PostGIS distances + shortest order + OSRM multi-stop route ([A35](docs/screenshots/A35-craft-trail-best-order.png): picked Temple Bar → Francis St → Thomas St → Coombe, walked as Temple Bar → Francis St → Coombe → Thomas St) with saved "My trails"; OpenStreetMap heritage data stored in PostGIS; geofencing alerts in the app behind the bell button (`mobile/.../js/geofence.js`, [A41](docs/screenshots/A41-app-nearby-alerts.png)); "Closest to last trail stop" sorting that suggests the next stop ([A40](docs/screenshots/A40-app-sort-by.png)); walking directions with fallback; region analytics with a shaded map ([A37](docs/screenshots/A37-region-shading-density.png)); offline search on the phone |
+| **Innovation** | Craft trail planner: PostGIS distances + best (straight-line) order + OSRM multi-stop route ([A35](docs/screenshots/A35-craft-trail-best-order.png): picked Temple Bar → Francis St → Thomas St → Coombe, walked as Temple Bar → Francis St → Coombe → Thomas St) with saved "My trails"; OpenStreetMap heritage data stored in PostGIS; geofencing alerts in the app behind the bell button (`mobile/.../js/geofence.js`, [A41](docs/screenshots/A41-app-nearby-alerts.png)); "Closest to last trail stop" sorting that suggests the next stop ([A40](docs/screenshots/A40-app-sort-by.png)); walking directions with fallback; region analytics with a shaded map ([A37](docs/screenshots/A37-region-shading-density.png)); offline search on the phone |
 | **Readability** | Commented code; [project structure](#project-structure) with the map code split by topic (`static/js/map/`); this README, [mobile README](mobile/README.md), [database schema](docs/database-schema.md) (all six tables, indexes, migrations), Swagger docs ([A25](docs/screenshots/A25-swagger-api-docs.png)) |
 | **Language features** | `ST_DWithin`, `ST_Distance`, `ST_Buffer`, `ST_Contains`, `ST_Within`, `ST_Intersection`, `ST_Area`, `ST_Transform` through GeoDjango; subqueries instead of loops (`analytics.py`); `async`/`await` + `fetch` in all the JavaScript; tests with mocks (`heritage/tests.py`) |
 

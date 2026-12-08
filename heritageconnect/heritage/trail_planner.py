@@ -1,12 +1,15 @@
 """Best walking order for a craft trail.
 
 A trail has 2 to 6 makers. With so few stops we can simply try every
-possible order (6 makers = 720 orders) and keep the shortest walk. This is
+possible order (6 makers = 720 orders) and keep the shortest one. This is
 a tiny "travelling salesman" problem: for big numbers of stops it would be
 far too slow, but for 6 it takes a few milliseconds.
 
 The distances between the stops come from PostGIS (in metres), see
-distance_table() below.
+distance_table() below. They are straight-line distances, not distances along
+the streets, so the order is the one with the stops closest together. OSRM
+then draws the real walking route for that order. In the city centre this is
+usually the same order as the shortest street route, but not always.
 """
 
 from itertools import permutations
@@ -45,7 +48,7 @@ def distance_table(points, makers):
 
 
 def best_order(table, has_start):
-    """Order of the stops that gives the shortest total walk.
+    """Order of the stops with the shortest total straight-line distance.
 
     table: from distance_table(). If has_start is True, row 0 is the start
     point and the walk must begin there. Without a start point the trail can

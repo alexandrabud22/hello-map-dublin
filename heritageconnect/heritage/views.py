@@ -364,7 +364,8 @@ class ArtisanLocationViewSet(viewsets.ModelViewSet):
     # Craft trail: one walking route that visits several makers.
     # 1. PostGIS measures the distance between every pair of stops
     #    (ST_Distance), and trail_planner.py tries every order of the
-    #    makers (at most 720) to find the shortest walk.
+    #    makers (at most 720) to find the shortest one (straight lines,
+    #    not streets, see trail_planner.py).
     # 2. OSRM draws one walking route through all of them, in that order.
     def trail(self, request):
 

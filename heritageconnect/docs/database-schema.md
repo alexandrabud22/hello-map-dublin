@@ -188,7 +188,7 @@ docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 | 6 | Heritage places near a point | `ST_DWithin` + `ST_Distance` (geography); `ST_Contains` on the download cache | `GET /api/v1/heritage-sites/nearby/?lat=&lng=&radius_m=` |
 | 7 | Region statistics | `ST_Area` (geography), `ST_Within` (subquery), `ST_Intersection` + `ST_Length` | `GET /api/v1/regions/stats/` |
 | 8 | Heritage score of each workshop | `ST_DWithin` 500 m (subquery, no Python loop) | in every artisan answer (`heritage_nearby`) |
-| 9 | Craft trail in the shortest order | `ST_Distance` between every pair of stops, then every order is tried (`heritage/trail_planner.py`) | `GET /api/v1/artisans/trail/?ids=&lat=&lng=` |
+| 9 | Craft trail in the shortest straight-line order | `ST_Distance` between every pair of stops, then every order is tried (`heritage/trail_planner.py`) | `GET /api/v1/artisans/trail/?ids=&lat=&lng=` |
 | 10 | Walking directions (fallback) | `ST_Distance` when the OSRM route service is down | `GET /api/v1/artisans/{id}/directions/?lat=&lng=` |
 | – | Automatic region for a new artisan | `ST_Contains` | on save |
 

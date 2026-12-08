@@ -514,8 +514,8 @@ function showStartButtons() {
     startHereBtn.hidden = Boolean(startPoint);
     startFirstBtn.hidden = !startPoint;
     startText.textContent = startPoint
-        ? "Starts from your location, then the shortest walk."
-        : "Ordered for the shortest walk.";
+        ? "Starts from your location, then the stops closest together."
+        : "Ordered so the stops are closest together.";
 }
 
 startHereBtn.addEventListener("click", () => {
@@ -531,7 +531,7 @@ startHereBtn.addEventListener("click", () => {
             loadTrail();
         },
         () => {
-            startText.textContent = "Location permission was denied. Ordered for the shortest walk.";
+            startText.textContent = "Location permission was denied. Ordered so the stops are closest together.";
         },
         { enableHighAccuracy: true, timeout: 10000 }
     );
