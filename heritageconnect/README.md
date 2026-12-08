@@ -1,11 +1,10 @@
 # HeritageConnect
 
-My project is a location-based app for finding traditional craft makers and heritage
-trails in Dublin, for CMPU4058 Advanced Web Mapping. I built the web map for
-Assignment 1 (CA1), and for Assignment 2 (CA2) I kept working on the same project:
-I put it online on Azure, made it work offline, made an Android app for it and added
-new location features. This README is split the same way: **Part 1** is what I did
-for CA1 and **Part 2** is where CA2 starts.
+I made HeritageConnect for CMPU4058 Advanced Web Mapping. It is a map app for finding
+traditional craft makers and heritage trails around Dublin. For CA1, I built the web
+map. For CA2, I continued with the same project: I deployed it to Azure, added offline
+support, made an Android app and added more location features. I split the README into
+two parts: the first covers CA1 and the second covers the extra work I did for CA2.
 
 | Submission | Link |
 | --- | --- |
@@ -51,10 +50,10 @@ also manage workshops, regions and routes through Django admin.
 
 ## Part 2: CA2 starts here
 
-The CA2 brief was to design, develop, extend and deploy a location-based services app.
-So instead of starting again, I took my CA1 map further. I wanted it to be something
-you could actually use while walking around Dublin: on the live web, on your phone,
-and even without internet. This is what I added:
+For CA2, we had to extend a location-based services app and deploy it. I kept working
+on my CA1 map and added features for exploring Dublin on the website and on a phone,
+including when the internet connection is unavailable. The table below shows what I
+added:
 
 | What I added in CA2 | Where to look |
 | --- | --- |
@@ -94,28 +93,21 @@ I also tidied up some CA1 parts while doing this:
 
 ### Craft trail planner and My trails
 
-This is the feature I am most happy with. You pick 2-6 makers and the app works out the
-best order to walk between them, not just the order you clicked them in.
+This is the part of the project I enjoyed building most. You choose 2–6 makers and the
+planner puts them in an order with a short total distance between the stops.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/v1/artisans/trail/?ids=3,7,12&lat=&lng=` | Craft trail: one walking route through 2–6 makers, in the shortest straight-line order, with each leg's distance and time |
 | `GET/POST /api/v1/trails/`, `DELETE /api/v1/trails/{id}/` | "My trails": the logged-in user's saved trails (login needed; users only see their own) |
 
-How it works: PostGIS measures the distance between every pair of stops (`ST_Distance`),
-then `heritage/trail_planner.py` tries every order of the makers (at most 6! = 720) and
-keeps the shortest one, from the chosen start point or from whichever maker gives the
-shortest trail. This is a very small travelling-salesman problem, so trying every order
-is fast. OSRM then draws one walking route through all the stops in that order. If OSRM
-is down, it falls back to straight lines measured by PostGIS.
-
-One thing to be honest about: the order is chosen with straight-line distances
-from PostGIS, not with distances along the streets. So it is the order with the stops
-closest together, and OSRM then draws the real walking route for it. In the city centre
-this is nearly always the same as the shortest street route, but near the river (where
-you have to walk to a bridge) it might not be. Using OSRM's distances to choose the order
-would fix this, but it would mean many more requests to a free public server, so I kept
-PostGIS for the order.
+To choose the order, I use PostGIS to measure the straight-line distance between each
+pair of stops (`ST_Distance`). The planner checks every possible order (up to 720 for
+six makers), which is quick with this small number of stops. OSRM then draws a walking
+route through the chosen order. Since the order uses straight-line distances, it is not
+guaranteed to be the shortest route along the streets. If OSRM is unavailable, the app
+uses straight lines as a fallback. Choosing the order with street distances would be
+more accurate, but would need an extra request to the routing service.
 
 The trail is shown on its own page (`/heritage/trail/?stops=…`), so the link can be copied
 and the trail is still there after a refresh. Saved trails use the `SavedTrail` model
@@ -137,11 +129,11 @@ Django's cache for a day. If OSRM does not answer, the API returns a straight li
 distance from PostGIS (`ST_Distance`) and `"straight_line": true`, so the user still gets an
 estimate. Trips over 20 km are refused (too far to walk).
 
-The region numbers are calculated by PostGIS in `heritage/analytics.py`: `ST_Area` on
-geography (square metres) and `ST_Within` for the heritage sites inside each region (one
-query with subqueries), and `ST_Intersection` + `ST_Length` for the metres of heritage
-route inside each region (one small query per region). The heritage
-score on each workshop is a subquery with `ST_DWithin` (500 m), so there are no Python loops.
+I calculate the region information in `heritage/analytics.py` using PostGIS.
+`ST_Area` measures each region's area, `ST_Within` checks which heritage sites are
+inside it, and `ST_Intersection` with `ST_Length` measures how much of each route
+crosses the region. A subquery using `ST_DWithin` counts heritage sites within 500 m
+of each workshop. This keeps the spatial calculations in the database.
 
 ### Heritage nearby (OpenStreetMap / Overpass API)
 
