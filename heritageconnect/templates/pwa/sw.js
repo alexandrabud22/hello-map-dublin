@@ -14,7 +14,7 @@ const ALL_CACHES = [STATIC_CACHE, PAGE_CACHE, DATA_CACHE, TILE_CACHE];
 const MAX_DATA_ITEMS = 60;
 const MAX_TILE_ITEMS = 300;
 
-// Our own files, saved when the service worker is installed.
+// The files, saved when the service worker is installed.
 const APP_FILES = [
     "/heritage/",
     "/heritage/trail/",

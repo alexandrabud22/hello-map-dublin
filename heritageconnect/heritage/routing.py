@@ -1,7 +1,7 @@
 """
 Walking directions from the user to a workshop, using OSRM.
 
-OSRM is a free routing service for OpenStreetMap. We use the FOSSGIS server
+OSRM is a free routing service for OpenStreetMap. I use the FOSSGIS server
 (routing.openstreetmap.de, "foot" profile), the same one used for the stored
 heritage routes. The app never calls OSRM itself: it asks our API, which
 - keeps each answer in Django's cache for a day (the same trip is not asked

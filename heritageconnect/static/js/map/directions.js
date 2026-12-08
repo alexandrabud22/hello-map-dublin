@@ -3,8 +3,6 @@
 // The files in static/js/map/ share one global scope and are loaded in
 // order by templates/heritage_map.html.
 
-// ---------- Walking directions (OSRM, through our own API) ----------
-
 // Start point: the point chosen on the map (click or the location button), otherwise the
 // browser's location.
 function getDirectionsStart() {

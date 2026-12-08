@@ -1,4 +1,4 @@
-# Mobile app tools (Lab 11). Run from this mobile/ folder:
+# Mobile app tools. Run from this mobile/ folder:
 #   docker compose run --rm cordova cordova build browser
 #   docker compose run --rm --service-ports preview
 services:
